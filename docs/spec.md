@@ -145,7 +145,7 @@ Común a ambos modos:
 - Soltar una tarea sobre una sesión elegida la pone en todas las elegidas (una tarea en varios bloques). Con Ctrl, arrastrarla desde una sesión la copia en vez de moverla.
 
 ### RF17 · Control desde el chat
-- `backend/scripts/dw.js` opera una cuenta con los mismos servicios y validaciones que la API: ver la semana con horarios, listar y ordenar tareas, y un *lote* de operaciones en JSON (tareas, sesiones, bloques, mover, asignar, borrar, pegar, pasar a la semana, ajustes). Cada operación del lote informa su resultado; si una falla, siguen las demás.
+- `backend/scripts/dw.js` opera una cuenta con los mismos servicios y validaciones que la API: ver la semana con horarios, listar y ordenar tareas, y un *lote* de operaciones en JSON (tareas, sesiones, bloques, mover, asignar, borrar, pegar, pasar a la semana, ajustes y armar la semana genérica de cero, con días que no se copian). Cada operación del lote informa su resultado; si una falla, siguen las demás.
 - En el servidor lo corre `backend/scripts/dw-server.sh`, que toma las variables de la API en marcha y la cuenta de un archivo local fuera del repositorio.
 
 ## 5. Entidades

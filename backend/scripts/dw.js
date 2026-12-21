@@ -5,6 +5,7 @@
 //   dw semana [fecha]            la semana con horarios, bloques, sesiones y tareas
 //   dw tareas [texto] [--semana] tareas pendientes (filtradas por texto o solo las de esta semana)
 //   dw orden [horas]             el orden de la bandeja (puntos por hora) con un tope de horas
+//   dw generica                  la semana genérica guardada
 //   dw lote '<json>'             varias operaciones de una vez (o el JSON por la entrada estándar)
 //
 // Operaciones de lote (una lista de objetos, se ejecutan en orden; si una falla, sigue con las demás):
@@ -16,6 +17,9 @@
 //   {op:'bloque', fecha, nombre, desde?, hasta?, sesiones?, unico?}   {op:'editar-bloque', id, nombre?, fecha?, desde?, hasta?}
 //   {op:'borrar', sesiones?:[id], bloques?:[id]}   {op:'pegar', blocks, sessions}   {op:'pasar', semana?, horas?}
 //   {op:'ajustes', ...campos}
+//   {op:'generica', dias:{lunes:[{nombre, desde, hasta, sesiones?, tipo?, descanso?, plantilla?}], ...}, auto?, saltar?:['esta','proxima']}
+//     arma la semana genérica de cero. sesiones: cantidad (de la duración por defecto) o lista de minutos ([60,60,90]);
+//     sin sesiones es un evento. saltar marca semanas como ya copiadas, para que la genérica no se meta en ellas.
 // Fechas: 'hoy', 'mañana', 'lunes'…'domingo' (el próximo, hoy incluido), '24/12' o '2026-12-24'.
 import { createDb } from '../src/db/knex.js';
 import { clock } from '../src/lib/clock.js';
@@ -27,6 +31,8 @@ import * as catalog from '../src/services/catalog.service.js';
 import * as sessions from '../src/services/sessions.service.js';
 import * as stats from '../src/services/stats.service.js';
 import { templatesRepo, typesRepo } from '../src/repositories/catalog.repo.js';
+import { genericRepo } from '../src/repositories/blocks.repo.js';
+import { MAX_SESSIONS_PER_DAY } from '../src/services/sessions.service.js';
 import { usersRepo } from '../src/repositories/users.repo.js';
 import { horario } from '../../frontend/src/agenda.js';
 import { calcular } from '../../frontend/src/priorities.js';
@@ -155,6 +161,22 @@ async function orden(horas) {
   if (r.sinPuntuar.length) console.log(`  sin puntuar: ${r.sinPuntuar.length}`);
 }
 
+async function verGenerica() {
+  const g = await genericRepo.get(db, userId);
+  if (!g) { console.log('No hay semana genérica.'); return; }
+  const typeById = Object.fromEntries(types.map((t) => [t.id, t.nombre]));
+  console.log(`Semana genérica · se copia sola: ${g.auto ? 'sí' : 'no'}`);
+  g.dias.forEach((d, i) => {
+    console.log(`\n${CORTO[i]}`);
+    if (!d.bloques.length && !d.sueltas.length) console.log('  (vacío)');
+    for (const b of d.bloques) {
+      const ses = b.sesiones.length ? ` · ${b.sesiones.length} × ${[...new Set(b.sesiones.map((s) => `${typeById[s.type_id] || 'sesión'} ${s.work_min_plan}/${s.break_min_plan}`))].join(', ')}` : ' · evento';
+      console.log(`  ${b.inicio == null ? 'sin hora' : `${hm(b.inicio)}–${hm(b.inicio + (b.dur_min || 60))}`}  «${b.nombre}»${ses}`);
+    }
+    for (const s of d.sueltas) console.log(`  suelta · ${typeById[s.type_id] || 'sesión'} ${s.work_min_plan}/${s.break_min_plan}`);
+  });
+}
+
 const OPS = {
   async tarea(o) {
     const t = await catalog.createTask(db, userId, S.tasks.create.parse(campos(o)));
@@ -241,6 +263,41 @@ const OPS = {
     }));
     return `pasadas ${elegidas.length} tareas a la semana del ${dm(lunes)}`;
   },
+  async generica({ dias, auto = true, saltar = [] }) {
+    const DIAS_KEY = DIAS.map((d) => d);
+    const claves = Object.keys(dias || {}).map(norm);
+    const raras = claves.filter((k) => !DIAS_KEY.includes(k));
+    if (raras.length) throw new Error(`Días que no entiendo: ${raras.join(', ')}.`);
+    const plantillaDe = (typeId, nombre) => (nombre !== undefined ? plantilla(nombre) : templates.find((t) => t.type_id === typeId && !t.archivada)?.id ?? null);
+    const tpl = (id) => templates.find((t) => t.id === id);
+    const semana = DIAS.map((d) => {
+      const items = Object.entries(dias).find(([k]) => norm(k) === d)?.[1] || [];
+      const bloques = items.map((b) => {
+        const inicio = minutos(b.desde);
+        const fin = minutos(b.hasta);
+        if (inicio == null || fin == null) throw new Error(`«${b.nombre}» (${d}) necesita desde y hasta.`);
+        if (!b.nombre || String(b.nombre).length > 80) throw new Error(`Falta el nombre o es muy largo (${d}).`);
+        const type_id = tipo(b.tipo ?? 'deep');
+        const template_id = plantillaDe(type_id, b.plantilla);
+        const t = tpl(template_id);
+        const largos = Array.isArray(b.sesiones) ? b.sesiones : Array(Number(b.sesiones || 0)).fill(t?.work_min ?? user.work_min);
+        const descanso = b.descanso ?? t?.break_min ?? user.break_min;
+        return {
+          nombre: String(b.nombre), inicio, dur_min: (fin - inicio + 1440) % 1440,
+          sesiones: largos.map((m) => ({ template_id, type_id, work_min_plan: Number(m), break_min_plan: descanso, sin_limite: false, hora: null })),
+        };
+      });
+      const n = bloques.reduce((a, b) => a + b.sesiones.length, 0);
+      if (n > MAX_SESSIONS_PER_DAY) throw new Error(`El ${d} tiene ${n} sesiones y el máximo es ${MAX_SESSIONS_PER_DAY}.`);
+      return { bloques: bloques.sort((a, b) => a.inicio - b.inicio), sueltas: [] };
+    });
+    await db.transaction(async (trx) => {
+      await genericRepo.save(trx, userId, { dias: semana, auto: Boolean(auto) });
+      for (const sem of saltar) await genericRepo.markApplied(trx, userId, semanaDe(sem));
+    });
+    const total = semana.reduce((a, d) => a + d.bloques.reduce((x, b) => x + b.sesiones.length, 0), 0);
+    return `semana genérica guardada: ${semana.reduce((a, d) => a + d.bloques.length, 0)} bloques y eventos, ${total} sesiones${saltar.length ? ` (no se copia en: ${saltar.map((x) => dm(semanaDe(x))).join(', ')})` : ''}`;
+  },
   async ajustes({ op, ...resto }) {
     if (resto.dia_inicio !== undefined) resto.dia_inicio = minutos(resto.dia_inicio);
     const u = await catalog.updateSettings(db, userId, S.settings.partial().parse(resto));
@@ -274,8 +331,9 @@ try {
   if (cmd === 'semana') await semana(args[0]);
   else if (cmd === 'tareas') await tareas(args);
   else if (cmd === 'orden') await orden(args[0]);
+  else if (cmd === 'generica') await verGenerica();
   else if (cmd === 'lote') await lote(args.length ? args.join(' ') : await leerEntrada());
-  else console.log('Comandos: semana [fecha] · tareas [texto] [--semana] · orden [horas] · lote \'<json>\' (ver el encabezado de dw.js)');
+  else console.log('Comandos: semana [fecha] · tareas [texto] [--semana] · orden [horas] · generica · lote \'<json>\' (ver el encabezado de dw.js)');
 } catch (e) {
   console.error(`Error: ${e.message}`);
   process.exitCode = 1;
