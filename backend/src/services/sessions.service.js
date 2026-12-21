@@ -81,7 +81,7 @@ export async function getWeek(db, userId, start) {
 
 export async function createSessions(db, userId, {
   fecha, template_id, cantidad = 1, block_id = null, task_id = null, type_id = null, sin_limite = false,
-  work_min_plan, break_min_plan,
+  work_min_plan, break_min_plan, hora = null,
 }) {
   if (!isValidDate(fecha)) throw badRequest('Fecha inválida.');
   await assertBlock(db, userId, block_id, fecha);
@@ -108,7 +108,7 @@ export async function createSessions(db, userId, {
       pos += 1;
       const id = await sessionsRepo.create(trx, userId, {
         fecha, posicion: pos, template_id: template_id || null, work_min_plan: work_min_plan ?? workMin, break_min_plan: break_min_plan ?? breakMin, estado: 'planificada',
-        block_id, type_id, sin_limite,
+        block_id, type_id, sin_limite, hora: i === 0 ? hora : null, // la hora fija va en la primera; las demás se acomodan detrás
       });
       await sessionsRepo.addChecklist(trx, id, items);
       created.push(id);
@@ -120,7 +120,7 @@ export async function createSessions(db, userId, {
 }
 
 const EN_CURSO = ['trabajando', 'pausada'];
-const PLAN = ['work_min_plan', 'break_min_plan', 'sin_limite', 'block_id', 'type_id'];
+const PLAN = ['work_min_plan', 'break_min_plan', 'sin_limite', 'block_id', 'type_id', 'hora'];
 
 /** Qué se puede editar según el momento de la sesión. */
 function editable(estado) {

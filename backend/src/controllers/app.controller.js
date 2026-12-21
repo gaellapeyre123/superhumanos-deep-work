@@ -1,5 +1,6 @@
 // Controladores: traducen HTTP ⇄ servicios. Sin lógica de negocio acá.
 import * as catalog from '../services/catalog.service.js';
+import * as agenda from '../services/agenda.service.js';
 import * as blocks from '../services/blocks.service.js';
 import * as sessions from '../services/sessions.service.js';
 import * as periodized from '../services/periodized/periodized.service.js';
@@ -65,6 +66,12 @@ export const sessionsController = {
   addDistraction: async (req, res) => res.status(201).json({ distractions: await sessions.addDistraction(...ctx(req), req.params.id, req.body) }),
   updateDistraction: async (req, res) => res.json({ distractions: await sessions.updateDistraction(...ctx(req), req.params.id, req.body) }),
   closeSimple: async (req, res) => res.json(await sessions.closeSimple(...ctx(req), req.params.id, req.body)),
+};
+
+export const agendaController = {
+  paste: async (req, res) => res.status(201).json(await agenda.paste(...ctx(req), req.body)),
+  remove: async (req, res) => res.json(await agenda.removeMany(...ctx(req), req.body)),
+  assign: async (req, res) => res.json(await agenda.assignMany(...ctx(req), req.body)),
 };
 
 export const blocksController = {

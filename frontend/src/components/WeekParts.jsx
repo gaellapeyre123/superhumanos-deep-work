@@ -8,12 +8,13 @@ import { faltaTotal, predecir } from '../prediction.js';
 
 const LOCKED = ['cerrada', 'omitida'];
 
-export function TaskCard({ task, type, dragging, pred }) {
+export function TaskCard({ task, type, dragging, pred, porAgendar }) {
   const p = predecir(task, pred);
   const avance = [
     task.wicked ? 'wicked' : p ? `≈ ${fmtMin(p.min)}` : null,
     task.hecho_min ? `hecho ${fmtMin(task.hecho_min)}` : null,
     task.agendado_min ? `agendado ${fmtMin(task.agendado_min)}` : null,
+    porAgendar > 0 ? `faltan ${fmtMin(porAgendar)} por agendar` : null,
   ].filter(Boolean).join(' · ');
   return (
     <div className={`task-card${dragging ? ' dragging' : ''}`}>
@@ -29,12 +30,12 @@ export function TaskCard({ task, type, dragging, pred }) {
   );
 }
 
-function DraggableTask({ task, type, pred, onToggle, onEdit }) {
+function DraggableTask({ task, type, pred, porAgendar, onToggle, onEdit }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: `task-${task.id}`, data: { task_id: task.id } });
   return (
     <div className="task-row" style={{ opacity: isDragging ? 0.35 : 1 }}>
       <input type="checkbox" checked={false} onChange={() => onToggle(task)} aria-label={`Completar ${task.titulo}`} title="Completar" />
-      <div ref={setNodeRef} {...listeners} {...attributes} className="draggable"><TaskCard task={task} type={type} pred={pred} /></div>
+      <div ref={setNodeRef} {...listeners} {...attributes} className="draggable" data-drag><TaskCard task={task} type={type} pred={pred} porAgendar={porAgendar} /></div>
       <button className="link muted" onClick={() => onEdit(task)} aria-label={`Editar ${task.titulo}`} title="Editar">⋯</button>
     </div>
   );
@@ -44,7 +45,7 @@ function SlotTask({ session, task, type, locked, onUnassign }) {
   const drag = useDraggable({ id: `stask-${session.id}-${task.id}`, disabled: locked, data: { task_id: task.id, from_session_id: session.id } });
   return (
     <div className="slot-task-row" style={{ opacity: drag.isDragging ? 0.35 : 1 }}>
-      <div ref={drag.setNodeRef} {...drag.listeners} {...drag.attributes} className="slot-task">
+      <div ref={drag.setNodeRef} {...drag.listeners} {...drag.attributes} className="slot-task" data-drag>
         <span className="dot" style={{ background: type?.color || '#666' }} />
         <span className={`slot-task-title${task.estado === 'completada' ? ' tachada' : ''}`}>{task.titulo}</span>
       </div>
@@ -53,15 +54,16 @@ function SlotTask({ session, task, type, locked, onUnassign }) {
   );
 }
 
-function SessionSlot({ session: s, typeById, tplById, onOpen, onUnassign, onEdit, index }) {
+function SessionSlot({ session: s, typeById, tplById, onOpen, onUnassign, onEdit, index, h, selected, onSelect }) {
   const locked = LOCKED.includes(s.estado);
   const { setNodeRef, isOver } = useDroppable({ id: `session-${s.id}`, disabled: s.estado === 'omitida', data: { session_id: s.id } });
   const conTarea = s.tasks.length > 0;
   const type = typeById[s.type_id ?? tplById[s.template_id]?.type_id];
   return (
-    <div ref={setNodeRef} className={['slot', conTarea ? 'has-task' : 'no-task', `st-${s.estado}`, isOver ? 'over' : ''].join(' ')}>
+    <div ref={setNodeRef} data-sel={`s:${s.id}`} onClick={(e) => !e.target.closest('button, a, input') && onSelect(`s:${s.id}`, e)}
+      className={['slot', conTarea ? 'has-task' : 'no-task', `st-${s.estado}`, isOver ? 'over' : '', selected ? 'sel' : '', h?.fuera ? 'fuera' : ''].join(' ')}>
       <div className="slot-head">
-        <span className="slot-n">S{index + 1}</span>
+        <span className="slot-n">S{index + 1}{h && <span className="slot-hora" title={h.fija ? 'Hora fija' : 'Hora calculada'}> · {toTime(h.inicio)}</span>}</span>
         <span className="slot-state">{s.estado !== 'planificada' ? ESTADOS[s.estado] : conTarea ? 'Con tarea' : type?.nombre || 'Sin tarea'}</span>
         <span className="slot-plan">{s.estado === 'cerrada' ? '' : s.sin_limite ? 'sin límite' : `${s.work_min_plan}/${s.break_min_plan}`}</span>
       </div>
@@ -78,11 +80,11 @@ function SessionSlot({ session: s, typeById, tplById, onOpen, onUnassign, onEdit
   );
 }
 
-function Block({ block: b, children, onAdd, onEditBlock, onToggleBlock }) {
+function Block({ block: b, children, onAdd, onEditBlock, onToggleBlock, selected }) {
   const { setNodeRef, isOver } = useDroppable({ id: `block-${b.id}`, data: { fecha: b.fecha, block_id: b.id } });
   return (
-    <div ref={setNodeRef} className={`block${isOver ? ' over' : ''}${b.hecho ? ' done' : ''}`}>
-      <div className="block-head">
+    <div ref={setNodeRef} data-sel={`b:${b.id}`} className={`block${isOver ? ' over' : ''}${b.hecho ? ' done' : ''}${selected ? ' sel' : ''}`}>
+      <div className="block-head" data-sel-hit>
         {!children.length && <input type="checkbox" checked={b.hecho} onChange={() => onToggleBlock(b)} aria-label={`Marcar ${b.nombre} como hecho`} />}
         <button className="block-name" onClick={() => onEditBlock(b)} title="Editar bloque">
           {b.nombre}
@@ -97,21 +99,21 @@ function Block({ block: b, children, onAdd, onEditBlock, onToggleBlock }) {
   );
 }
 
-export function DayColumn({ day, idx, isToday, isPast, onAdd, onAddBlock, onEditBlock, onToggleBlock, ...handlers }) {
+export function DayColumn({ day, idx, isToday, isPast, horario = {}, sel = new Set(), onAdd, onAddBlock, onEditBlock, onToggleBlock, ...handlers }) {
   const { setNodeRef, isOver } = useDroppable({ id: `day-${day.fecha}`, data: { fecha: day.fecha, block_id: null } });
   const sueltas = day.sessions.filter((s) => !s.block_id);
   // S1, S2… en el orden en que se ven: primero las de los bloques, después las sueltas.
   const orden = [...day.blocks.flatMap((b) => day.sessions.filter((s) => s.block_id === b.id)), ...sueltas];
-  const slot = (s) => <SessionSlot key={s.id} session={s} index={orden.indexOf(s)} {...handlers} />;
+  const slot = (s) => <SessionSlot key={s.id} session={s} index={orden.indexOf(s)} h={horario[s.id]} selected={sel.has(`s:${s.id}`)} {...handlers} />;
   return (
-    <section ref={setNodeRef} className={`day${isToday ? ' today' : ''}${isPast ? ' past' : ''}${isOver ? ' over' : ''}`}>
+    <section ref={setNodeRef} data-fecha={day.fecha} className={`day${isToday ? ' today' : ''}${isPast ? ' past' : ''}${isOver ? ' over' : ''}`}>
       <header className="day-head">
         <span className="day-name">{DIAS[idx]}</span>
         <span className="day-date">{fmtDay(day.fecha)}</span>
       </header>
       <div className="day-body">
         {day.blocks.map((b) => (
-          <Block key={b.id} block={b} onAdd={onAdd} onEditBlock={onEditBlock} onToggleBlock={onToggleBlock}>
+          <Block key={b.id} block={b} selected={sel.has(`b:${b.id}`)} onAdd={onAdd} onEditBlock={onEditBlock} onToggleBlock={onToggleBlock}>
             {day.sessions.filter((s) => s.block_id === b.id).map(slot)}
           </Block>
         ))}
@@ -125,13 +127,19 @@ export function DayColumn({ day, idx, isToday, isPast, onAdd, onAddBlock, onEdit
   );
 }
 
-export function TaskPanel({ tasks, monday, typeById, pred, agendado, enCalendario = new Set(), onNew, ...handlers }) {
+export function TaskPanel({ tasks, monday, typeById, pred, agendado, enCalendario = new Set(), agendadoSemana = {}, onNew, ...handlers }) {
   const { setNodeRef, isOver } = useDroppable({ id: 'panel' });
   // Primero lo que elegiste por puntaje; las fijas, al final.
   const semana = tasks.filter((t) => t.semana === monday).sort((x, y) => Number(x.fija) - Number(y.fija));
   // Lo que ya pasaste al calendario sale de la lista: queda a la vista lo que falta ubicar.
-  const porUbicar = semana.filter((t) => !enCalendario.has(t.id));
-  const ubicadas = semana.filter((t) => enCalendario.has(t.id));
+  // Una tarea con predicción sigue en la lista hasta que sus sesiones de esta semana cubren lo que falta.
+  const porAgendar = (t) => {
+    const p = !t.wicked && predecir(t, pred);
+    return p ? Math.max(0, p.min - (t.hecho_min || 0) - (agendadoSemana[t.id] || 0)) : 0;
+  };
+  const ubicada = (t) => enCalendario.has(t.id) && porAgendar(t) < 15;
+  const porUbicar = semana.filter((t) => !ubicada(t));
+  const ubicadas = semana.filter(ubicada);
   const [todas, setTodas] = useState(null); // null = automático: la semana si hay algo elegido
   const [verUbicadas, setVerUbicadas] = useState(false);
   const verTodas = todas ?? semana.length === 0;
@@ -153,7 +161,7 @@ export function TaskPanel({ tasks, monday, typeById, pred, agendado, enCalendari
       )}
       <div className="task-list">
         {list.length === 0 && <p className="muted small">{verTodas ? 'Sin tareas pendientes.' : semana.length ? 'Todo lo de esta semana ya está en el calendario.' : <>Nada elegido para esta semana. <Link to="/bandeja">Elegí en la bandeja</Link>.</>}</p>}
-        {list.map((t) => <DraggableTask key={t.id} task={t} type={typeById[t.type_id]} pred={pred} {...handlers} />)}
+        {list.map((t) => <DraggableTask key={t.id} task={t} type={typeById[t.type_id]} pred={pred} porAgendar={!verTodas && enCalendario.has(t.id) ? porAgendar(t) : 0} {...handlers} />)}
         {!verTodas && ubicadas.length > 0 && (
           <>
             <button className="link muted small ubicadas-toggle" aria-expanded={verUbicadas} onClick={() => setVerUbicadas(!verUbicadas)}>
@@ -163,7 +171,7 @@ export function TaskPanel({ tasks, monday, typeById, pred, agendado, enCalendari
           </>
         )}
       </div>
-      <p className="muted small hint">Arrastrá una tarea a una sesión, a un bloque o a un día. Soltala acá para sacarla.</p>
+      <p className="muted small hint">Arrastrá una tarea a una sesión, a un bloque o a un día. Soltala sobre una sesión elegida y va a todas las elegidas. Con Ctrl, se copia en vez de moverse. Soltala acá para sacarla.</p>
     </aside>
   );
 }

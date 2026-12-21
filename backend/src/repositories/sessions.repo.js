@@ -12,6 +12,7 @@ export function toSession(r) {
     task_ids: [],
     task_id: null, // la primera de task_ids; las dos salen de session_tasks (ver withTasks)
     block_id: r.block_id ?? null,
+    hora: r.hora ?? null, // hora fija (minutos desde las 00:00); null = se acomoda sola
     type_id: r.type_id ?? null,
     sin_limite: bool(r.sin_limite),
     manual: bool(r.manual),

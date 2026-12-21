@@ -46,7 +46,7 @@ function BlockSelect({ blocks, value, onChange }) {
 }
 
 /** Agendar sesiones nuevas o cargar una que ya hiciste sin el timer. */
-export function SessionCreate({ fecha, block, blocks, types, templates, tasks, onClose, onSaved }) {
+export function SessionCreate({ fecha, block, hora = null, blocks, types, templates, tasks, onClose, onSaved }) {
   const hoy = todayStr();
   const [hecha, setHecha] = useState(fecha < hoy);
   const [type, setType] = useState(() => {
@@ -57,7 +57,7 @@ export function SessionCreate({ fecha, block, blocks, types, templates, tasks, o
   const [tpl, setTpl] = useState(templates[0]?.id ?? null);
   const plantilla = templates.find((t) => t.id === tpl);
   const [f, setF] = useState({
-    cantidad: 1, work: plantilla?.work_min ?? 90, brk: plantilla?.break_min ?? 20, real: 60, inicio: '', resumen: '', ids: [], block_id: block?.id ?? null,
+    cantidad: 1, work: plantilla?.work_min ?? 60, brk: plantilla?.break_min ?? 20, real: 60, inicio: toTime(hora), hora: toTime(hora), resumen: '', ids: [], block_id: block?.id ?? null,
   });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const elegirPlantilla = (e) => {
@@ -75,7 +75,7 @@ export function SessionCreate({ fecha, block, blocks, types, templates, tasks, o
       recordar('cronometro', sinLimite);
       const r = await api.post('/sessions', {
         fecha, template_id: tpl, type_id: type, block_id: f.block_id, cantidad: Number(f.cantidad), sin_limite: sinLimite,
-        break_min_plan: Number(f.brk), ...(sinLimite ? {} : { work_min_plan: Number(f.work) }),
+        break_min_plan: Number(f.brk), hora: fromTime(f.hora), ...(sinLimite ? {} : { work_min_plan: Number(f.work) }),
       });
       for (const id of f.ids) await api.put(`/sessions/${r.sessions[0].id}/task`, { task_id: id });
     }
@@ -98,6 +98,7 @@ export function SessionCreate({ fecha, block, blocks, types, templates, tasks, o
               {!sinLimite && <label>Trabajo (min)<input type="number" min="1" max="600" value={f.work} onChange={set('work')} required /></label>}
               <label>Descanso (min)<input type="number" min="0" max="120" value={f.brk} onChange={set('brk')} required /></label>
               <label>Cantidad<input type="number" min="1" max="12" value={f.cantidad} onChange={set('cantidad')} required /></label>
+              <label>Hora fija (opcional)<input type="time" step="900" value={f.hora} onChange={set('hora')} /></label>
               {templates.length > 0 && (
                 <label>Ritual de la plantilla
                   <select value={tpl ?? ''} onChange={elegirPlantilla}>
@@ -126,7 +127,7 @@ export function SessionEditor({ session: s, types, tasks, onClose, onSaved, onDe
   const cerrada = s.estado === 'cerrada';
   const omitida = s.estado === 'omitida';
   const terminada = s.real_min != null;
-  const antes = { ...s, resumen: s.resumen || '', sesion_completada: s.sesion_completada !== false };
+  const antes = { ...s, resumen: s.resumen || '', sesion_completada: s.sesion_completada !== false, horaTxt: toTime(s.hora) };
   const [f, setF] = useState(antes);
   const [ids, setIds] = useState(s.task_ids);
   const [blocks, setBlocks] = useState([]);
@@ -143,8 +144,10 @@ export function SessionEditor({ session: s, types, tasks, onClose, onSaved, onDe
     if (planificada || cerrada) keys.push('fecha');
     if (!cerrada) keys.push('sin_limite', 'work_min_plan', 'break_min_plan');
     if (terminada) keys.push('real_min');
+    if (!cerrada) keys.push('hora');
+    const nuevo = { ...f, hora: cerrada ? f.hora : fromTime(f.horaTxt) };
     if (cerrada) keys.push('resumen', 'sesion_completada');
-    const patch = Object.fromEntries(keys.filter((k) => f[k] !== antes[k]).map((k) => [k, f[k]]));
+    const patch = Object.fromEntries(keys.filter((k) => nuevo[k] !== antes[k]).map((k) => [k, nuevo[k]]));
     if (Object.keys(patch).length) await api.patch(`/sessions/${s.id}`, patch);
     for (const id of s.task_ids.filter((x) => !ids.includes(x))) await api.del(`/sessions/${s.id}/tasks/${id}`);
     for (const id of ids.filter((x) => !s.task_ids.includes(x))) await api.put(`/sessions/${s.id}/task`, { task_id: id });
@@ -162,6 +165,7 @@ export function SessionEditor({ session: s, types, tasks, onClose, onSaved, onDe
               {terminada && <label>Minutos trabajados<input type="number" min="1" max="1440" step="any" value={f.real_min} onChange={set('real_min', true)} required /></label>}
               {!cerrada && !f.sin_limite && <label>Trabajo planificado (min)<input type="number" min="1" max="600" value={f.work_min_plan} onChange={set('work_min_plan', true)} required /></label>}
               {!cerrada && <label>Descanso (min)<input type="number" min="0" max="120" value={f.break_min_plan} onChange={set('break_min_plan', true)} required /></label>}
+              {!cerrada && <label>Hora fija (opcional)<input type="time" step="900" value={f.horaTxt} onChange={set('horaTxt')} title="Vacío: se acomoda sola en el horario" /></label>}
               {(planificada || cerrada) && (
                 <label>Día<input type="date" value={f.fecha} max={cerrada ? todayStr() : undefined} required
                   onChange={(e) => e.target.value && setF({ ...f, fecha: e.target.value, block_id: null })} /></label>
@@ -188,13 +192,13 @@ export function SessionEditor({ session: s, types, tasks, onClose, onSaved, onDe
 }
 
 /** Bloque del día: mañana, tarde, gimnasio, una reunión. Con o sin sesiones adentro. */
-export function BlockEditor({ block, fecha, types, templates, onClose, onSaved }) {
+export function BlockEditor({ block, fecha, inicio: inicioNuevo = null, types, templates, onClose, onSaved }) {
   const nuevo = !block;
   const [f, setF] = useState({
     nombre: block?.nombre || '',
     fecha: block?.fecha || fecha,
-    inicio: toTime(block?.inicio),
-    fin: block?.inicio != null && block?.dur_min ? toTime((block.inicio + block.dur_min) % 1440) : '',
+    inicio: toTime(block ? block.inicio : inicioNuevo),
+    fin: block?.inicio != null && block?.dur_min ? toTime((block.inicio + block.dur_min) % 1440) : !block && inicioNuevo != null ? toTime((inicioNuevo + 60) % 1440) : '',
     sesiones: 0,
     unico: block?.unico ?? false,
   });

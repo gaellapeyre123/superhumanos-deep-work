@@ -27,7 +27,7 @@ describe('Auth y aislamiento', () => {
     const u = await user(ctx.api);
     const me = await u.get('/api/auth/me');
     expect(me.status).toBe(200);
-    expect(me.body.user.work_min).toBe(90);
+    expect(me.body.user.work_min).toBe(60); // el bloque promedio de Deep Work
     expect(me.body.user.break_min).toBe(20);
     expect(me.body.user.password_hash).toBeUndefined();
     const types = (await u.get('/api/types')).body.types.map((t) => t.nombre);

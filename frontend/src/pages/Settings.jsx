@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
+import { fromTime, toTime } from '../lib.js';
 
 const TABS = [
   ['general', 'General'], ['tipos', 'Tipos de tarea'], ['plantillas', 'Plantillas'],
@@ -24,7 +25,7 @@ function General() {
     e.preventDefault();
     setError(null);
     try {
-      const keys = ['nombre', 'timezone', 'work_min', 'break_min', 'valor_hora', 'moneda', 'min_por_distraccion', 'objetivo_semanal', 'modo_cierre'];
+      const keys = ['nombre', 'timezone', 'work_min', 'break_min', 'valor_hora', 'moneda', 'min_por_distraccion', 'objetivo_semanal', 'modo_cierre', 'dia_inicio'];
       const r = await api.patch('/settings', Object.fromEntries(keys.map((k) => [k, f[k]])));
       setUser(r.user);
       flash('Guardado ✓');
@@ -42,6 +43,8 @@ function General() {
           <span className="muted small">Estimación tuya, no un dato científico. Con «Volví» se mide la duración real.</span></label>
         <label>Objetivo semanal (sesiones)<input type="number" min="1" max="84" value={f.objetivo_semanal} onChange={set('objetivo_semanal', true)} />
           <span className="muted small">Define la racha semanal.</span></label>
+        <label>Tu día arranca a las<input type="time" step="900" value={toTime(f.dia_inicio ?? 540)} onChange={(e) => e.target.value && setF({ ...f, dia_inicio: fromTime(e.target.value) })} />
+          <span className="muted small">Desde esa hora se acomodan las sesiones sin hora fija en la vista por horario.</span></label>
         <label>Zona horaria<input value={f.timezone} onChange={set('timezone')} /></label>
       </div>
       <div className="field">
@@ -152,7 +155,7 @@ function Templates() {
       ))}
       {msg && <p className="muted small">{msg}</p>}
       <h3 className="h3">Nueva plantilla</h3>
-      <TemplateEditor key={`new-${list.length}`} tpl={{ nombre: '', work_min: 90, break_min: 20, type_id: null, items: [] }} types={types} onSaved={load} />
+      <TemplateEditor key={`new-${list.length}`} tpl={{ nombre: '', work_min: 60, break_min: 20, type_id: null, items: [] }} types={types} onSaved={load} />
     </div>
   );
 }

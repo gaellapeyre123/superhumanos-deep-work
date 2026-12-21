@@ -4,6 +4,7 @@ const id = z.coerce.number().int().positive();
 const fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha con formato YYYY-MM-DD');
 const minutes = z.number().int().min(1).max(600);
 const realMin = z.number().min(1, 'El tiempo tiene que ser de 1 minuto o más').max(1440, 'Una sesión no puede durar más de 24 horas');
+const hora = z.number().int().min(0).max(1439);
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Color hexadecimal (#RRGGBB)');
 
 export const params = {
@@ -33,6 +34,7 @@ export const settings = z.object({
   moneda: z.string().trim().min(1).max(8),
   min_por_distraccion: z.number().int().min(0).max(60),
   objetivo_semanal: z.number().int().min(1).max(84),
+  dia_inicio: hora,
   modo_cierre: z.enum(['simple', 'periodizado']),
 }).partial().strict();
 
@@ -97,6 +99,22 @@ export const blocks = {
   genericAuto: z.object({ auto: z.boolean() }),
 };
 
+// Selección del calendario y control desde el chat: varias cosas en un solo pedido.
+export const agenda = {
+  paste: z.object({
+    blocks: z.array(z.object({
+      ref: z.number().int(), fecha, nombre: block.nombre, inicio: hora.nullish(), dur_min: z.number().int().min(5).max(1440).nullish(), unico: z.boolean().default(false),
+    })).max(60).default([]),
+    sessions: z.array(z.object({
+      fecha, block_ref: z.number().int().nullish(), block_id: id.nullish(), template_id: id.nullish(), type_id: id.nullish(),
+      work_min_plan: minutes.optional(), break_min_plan: z.number().int().min(0).max(120).optional(), sin_limite: z.boolean().default(false),
+      hora: hora.nullish(), task_ids: z.array(id).max(20).default([]),
+    })).max(120).default([]),
+  }),
+  remove: z.object({ session_ids: z.array(id).max(300).default([]), block_ids: z.array(id).max(100).default([]) }),
+  assign: z.object({ task_id: id, session_ids: z.array(id).min(1).max(84), from_session_id: id.nullish() }),
+};
+
 export const templates = {
   create: z.object({
     nombre: z.string().trim().min(1).max(80),
@@ -127,10 +145,10 @@ export const metrics = {
 export const sessions = {
   week: z.object({ start: fecha.optional() }),
   create: z.object({ fecha, template_id: id.nullish(), cantidad: z.number().int().min(1).max(12).default(1), block_id: id.nullish(), task_id: id.nullish(), type_id: id.nullish(), sin_limite: z.boolean().default(false),
-    work_min_plan: minutes.optional(), break_min_plan: z.number().int().min(0).max(120).optional() }),
+    work_min_plan: minutes.optional(), break_min_plan: z.number().int().min(0).max(120).optional(), hora: hora.nullish() }),
   update: z.object({
     fecha, template_id: id.nullable(), work_min_plan: minutes, break_min_plan: z.number().int().min(0).max(120),
-    block_id: id.nullable(), type_id: id.nullable(), sin_limite: z.boolean(),
+    block_id: id.nullable(), type_id: id.nullable(), sin_limite: z.boolean(), hora: hora.nullable(),
     real_min: realMin, resumen: z.string().max(5000).nullable(), sesion_completada: z.boolean(),
   }).partial().strict(),
   manual: z.object({

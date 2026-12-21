@@ -2,7 +2,7 @@ import { bool, insertId, num } from '../lib/db-utils.js';
 
 const PUBLIC_FIELDS = [
   'id', 'nombre', 'email', 'timezone', 'work_min', 'break_min', 'valor_hora', 'moneda',
-  'min_por_distraccion', 'objetivo_semanal', 'modo_cierre', 'ajuste_pendiente', 'ajuste_entregado', 'cierres_base', 'ultimo_cierre_base', 'created_at',
+  'min_por_distraccion', 'objetivo_semanal', 'dia_inicio', 'modo_cierre', 'ajuste_pendiente', 'ajuste_entregado', 'cierres_base', 'ultimo_cierre_base', 'created_at',
 ];
 
 export function toUser(row) {

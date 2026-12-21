@@ -58,7 +58,7 @@ export async function deleteBlock(db, userId, id) {
 
 // ── Semana genérica ──────────────────────────────────────────
 const sesionPlan = (s) => ({
-  template_id: s.template_id, type_id: s.type_id, work_min_plan: s.work_min_plan, break_min_plan: s.break_min_plan, sin_limite: s.sin_limite,
+  template_id: s.template_id, type_id: s.type_id, work_min_plan: s.work_min_plan, break_min_plan: s.break_min_plan, sin_limite: s.sin_limite, hora: s.hora,
 });
 
 /** Guarda la estructura de una semana (bloques y sesiones, sin tareas) como la genérica. Los compromisos de una sola vez no entran. */

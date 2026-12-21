@@ -49,7 +49,7 @@ Despliegue: frontend estático y backend Node en Hostinger, base MySQL en Hostin
 ### RF1 · Cuentas
 - Registro con nombre, email y contraseña (mínimo 8 caracteres). Email único.
 - Login / logout. Usuario demo precargado con datos de ejemplo (credenciales en el README).
-- Al registrarse se crean: los 3 tipos por defecto, una plantilla "Deep Work 90/20" con un ritual de ejemplo, las métricas por defecto y el banco de preguntas activo.
+- Al registrarse se crean: los 3 tipos por defecto, una plantilla "Deep Work 60/20" (el bloque promedio de trabajo profundo es de 60 minutos) con un ritual de ejemplo, las métricas por defecto y el banco de preguntas activo.
 
 ### RF2 · Configuración
 - Duración por defecto de trabajo y descanso: **90 y 20 minutos**, editables.
@@ -133,16 +133,31 @@ Común a ambos modos:
 - Por categoría: mediana y rango central de las tareas terminadas, sumando todas sus sesiones y el tiempo cargado a mano (mínimo 3 tareas), y ratio real/estimado.
 - La semana muestra cuánto falta según esa predicción frente a lo agendado, y cuántas tareas quedan sin predecir.
 
+### RF15 · Calendario por horario
+- Vista *Horario* (por defecto en pantallas anchas) además de la vista *Lista*. Cada día es una columna dividida en horas.
+- Los eventos y bloques con hora ocupan su lugar. Una sesión puede tener **hora fija**; las demás se acomodan solas: las de un bloque desde el inicio del bloque y las sueltas desde la hora en que arranca el día (ajuste `dia_inicio`), saltando todo lo ocupado. Si una sesión no entra en su bloque, se marca.
+- Doble clic en una hora libre agrega una sesión fija a esa hora o un evento. Arrastrar una sesión a otra hora la fija ahí; arrastrar una tarea a una hora crea la sesión.
+
+### RF16 · Selección, copiar, pegar y borrar
+- Elegir sesiones y bloques con clic, Ctrl+clic, arrastrando un rectángulo sobre un espacio vacío o con Ctrl+A (toda la semana).
+- Ctrl+C copia, Ctrl+X corta y Ctrl+V pega en el día (y la hora, en la vista Horario) bajo el mouse; también desde la barra. Lo pegado mantiene la distancia en días y en minutos; un bloque se copia con sus sesiones y tareas pendientes.
+- Supr borra todo lo elegido después de confirmar. Borrar un bloque borra sus sesiones vacías y deja sueltas las que tienen tareas. Una sesión en curso no se borra.
+- Soltar una tarea sobre una sesión elegida la pone en todas las elegidas (una tarea en varios bloques). Con Ctrl, arrastrarla desde una sesión la copia en vez de moverla.
+
+### RF17 · Control desde el chat
+- `backend/scripts/dw.js` opera una cuenta con los mismos servicios y validaciones que la API: ver la semana con horarios, listar y ordenar tareas, y un *lote* de operaciones en JSON (tareas, sesiones, bloques, mover, asignar, borrar, pegar, pasar a la semana, ajustes). Cada operación del lote informa su resultado; si una falla, siguen las demás.
+- En el servidor lo corre `backend/scripts/dw-server.sh`, que toma las variables de la API en marcha y la cuenta de un archivo local fuera del repositorio.
+
 ## 5. Entidades
 
 | Entidad | Campos principales |
 |---|---|
-| `users` | id, nombre, email (único), password_hash, timezone, work_min, break_min, valor_hora, moneda, min_por_distraccion, objetivo_semanal, modo_cierre, ajuste_pendiente, ajuste_entregado, created_at |
+| `users` | id, nombre, email (único), password_hash, timezone, work_min, break_min, valor_hora, moneda, min_por_distraccion, objetivo_semanal, modo_cierre, ajuste_pendiente, ajuste_entregado, dia_inicio (minutos desde las 00:00, por defecto 540), created_at |
 | `task_types` | id, user_id, nombre, color, archivado |
 | `tasks` | id, user_id, type_id, titulo, notas, estimado_min, estado, veces_movida, completada_at, lista, categoria, fija, wicked, criterio, extra_min, mvp_h, mvp_p, max_h, max_p, nada, decision (`mvp`/`max`/null), semana, nivel |
 | `templates` | id, user_id, nombre, work_min, break_min, type_id, archivada |
 | `template_items` | id, template_id, texto, posicion |
-| `dw_sessions` | id, user_id, fecha (local, `YYYY-MM-DD`), posicion, template_id, task_id (nullable), block_id, type_id, sin_limite, manual, work_min_plan, break_min_plan, estado, postit_objetivo, postit_estimado_min, started_at, work_ended_at, paused_ms, pause_started_at, break_started_at, break_ended_at, sesion_completada, tarea_completada, resumen, real_min, closed_at |
+| `dw_sessions` | id, user_id, fecha (local, `YYYY-MM-DD`), posicion, hora (minutos desde las 00:00; null = se acomoda sola), template_id, task_id (nullable), block_id, type_id, sin_limite, manual, work_min_plan, break_min_plan, estado, postit_objetivo, postit_estimado_min, started_at, work_ended_at, paused_ms, pause_started_at, break_started_at, break_ended_at, sesion_completada, tarea_completada, resumen, real_min, closed_at |
 | `session_tasks` | session_id, task_id (relación de muchos a muchos; reemplaza a `dw_sessions.task_id`, que queda sin uso) |
 | `day_blocks` | id, user_id, fecha, nombre, inicio (min desde las 00:00), dur_min, hecho, unico |
 | `generic_weeks` | user_id, dias (JSON), auto, updated_at |

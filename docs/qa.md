@@ -70,7 +70,19 @@ Cómo correr la suite automática: `cd backend && npm test`.
 
 15 pruebas: importar una lista sin duplicar, plan de la semana, completar fuera de una sesión, varias tareas por sesión, reparto del tiempo, sesión sin límite, tiempo editable en cada estado, sesiones pasadas, bloques, semana genérica (copia única, compromisos de una sola vez, sesiones faltantes) y predicción por categoría con tareas wicked afuera. ✅
 
-En el frontend, `npm test` corre 15 pruebas del lector de listas, el cálculo por saltos y la predicción. ✅
+En el frontend, `npm test` corre 19 pruebas del lector de listas, el cálculo por saltos, la predicción y el acomodo por horario. ✅
+
+### Calendario por horario y operaciones en lote (`tests/agenda.test.js`, frontend `src/agenda.test.js`, versión del 2026-12-21)
+
+| Caso | Resultado |
+|---|---|
+| Hora fija al crear y editar una sesión; cuenta nueva con 60 min y día desde las 9:00 | ✅ |
+| Pegar bloques y sesiones en una transacción; solo tareas pendientes | ✅ |
+| Borrar en lote: un bloque se lleva sus sesiones vacías y suelta las que tienen tareas; una sesión en curso da 409 | ✅ |
+| Una tarea en varias sesiones a la vez, moviéndola o copiándola | ✅ |
+| Nada de otra cuenta se puede pegar, borrar ni asignar (404) | ✅ |
+| Acomodo: las sesiones saltan eventos y sesiones fijas; la que no entra en su bloque se marca | ✅ |
+| Copiar y pegar mantiene días y minutos; una sesión suelta se une al bloque del mismo nombre | ✅ |
 
 ## 3. Pruebas manuales (E2E en navegador)
 
@@ -105,6 +117,13 @@ Ejecutadas el 2026-12-21 en local, en escritorio (1360 px) y celular (375 px):
 | M20 | Sumar 5 minutos y pasar a cronómetro con la sesión en curso | ✅ |
 | M21 | Corregir el tiempo al terminar y cerrar con dos tareas, una wicked | ✅ |
 | M23 | Arrastrar una tarea de la semana a un día: sale de la lista (8 → 7) y pasa a «Ya en el calendario»; quitarla de la sesión la devuelve | ✅ |
+| M24 | Vista Horario: 17 sesiones y 4 bloques; las sesiones esquivan TEDx, Carola y Christian; la que no entra en su bloque queda marcada; la cerrada queda en su hora real | ✅ |
+| M25 | Rectángulo con el mouse elige 3 sesiones y 3 bloques; Ctrl+C, mouse sobre el domingo, Ctrl+V pega todo desde las 16:15; Supr + Enter lo borra | ✅ |
+| M26 | Arrastrar una sesión a las 15:00 la fija ahí; arrastrar una tarea al sábado a las 15:00 crea la sesión con esa hora | ✅ |
+| M27 | Elegir 2 sesiones y soltar una tarea sobre una: queda en las 2 | ✅ |
+| M28 | Doble clic a las 8:15 → evento de 8:15 a 9:15; las sesiones del día se corren a después del evento | ✅ |
+| M29 | Vista Lista con la hora de cada sesión y selección por clic; vista Horario en 375 px se desliza de costado sin romper la página | ✅ |
+| M30 | Control desde el chat (base local): semana con horarios, tareas filtradas, orden con 10 h y un lote con 3 operaciones buenas y 2 malas (informa cada una y sigue) | ✅ |
 | M22 | Decidir rápido: Max con 3,5 h y MVP sin horas entran primero; el puntaje llena las 12 h que quedan; recargar conserva todo; pasar a la semana (escritorio y 375 px) | ✅ |
 
 ### Defectos encontrados y corregidos durante el QA

@@ -3,7 +3,7 @@ import { handle, loginLimiter, requireAuth, validate } from '../middlewares/inde
 import * as S from '../validators/schemas.js';
 import { authController } from '../controllers/auth.controller.js';
 import {
-  bankController, blocksController, closuresController, metricsController, sessionsController, settingsController,
+  agendaController, bankController, blocksController, closuresController, metricsController, sessionsController, settingsController,
   stateController, statsController, tasksController, templatesController, typesController,
 } from '../controllers/app.controller.js';
 
@@ -63,6 +63,9 @@ export function buildRouter() {
   r.post('/blocks', validate({ body: S.blocks.create }), handle(blocksController.create));
   r.patch('/blocks/:id', id, validate({ body: S.blocks.update }), handle(blocksController.update));
   r.delete('/blocks/:id', id, handle(blocksController.remove));
+  r.post('/agenda/paste', validate({ body: S.agenda.paste }), handle(agendaController.paste));
+  r.post('/agenda/delete', validate({ body: S.agenda.remove }), handle(agendaController.remove));
+  r.post('/agenda/assign', validate({ body: S.agenda.assign }), handle(agendaController.assign));
   r.put('/generic-week', validate({ body: S.blocks.generic }), handle(blocksController.saveGeneric));
   r.post('/generic-week/apply', validate({ body: S.blocks.generic }), handle(blocksController.applyGeneric));
   r.patch('/generic-week', validate({ body: S.blocks.genericAuto }), handle(blocksController.autoGeneric));

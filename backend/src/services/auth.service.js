@@ -29,7 +29,7 @@ export async function provisionUser(trx, userId) {
   const typeIds = [];
   for (const t of DEFAULT_TYPES) typeIds.push(await typesRepo.create(trx, userId, t));
   await templatesRepo.create(trx, userId, {
-    nombre: 'Deep Work 90/20', work_min: 90, break_min: 20, type_id: typeIds[0], items: DEFAULT_RITUAL,
+    nombre: 'Deep Work 60/20', work_min: 60, break_min: 20, type_id: typeIds[0], items: DEFAULT_RITUAL,
   });
   await templatesRepo.create(trx, userId, {
     nombre: 'Bloque corto 50/10', work_min: 50, break_min: 10, type_id: typeIds[1], items: DEFAULT_RITUAL.slice(0, 4),
@@ -75,6 +75,7 @@ export async function register(db, { nombre, email, password, timezone }) {
       email: normalized,
       password_hash: hash,
       timezone: timezone || 'America/Argentina/Buenos_Aires',
+      work_min: 60, // el bloque promedio de Deep Work
       created_at: Date.now(),
     });
     await provisionUser(trx, id);
