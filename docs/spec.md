@@ -118,6 +118,7 @@ Común a ambos modos:
 - Alta, edición, borrado, búsqueda, completar y reabrir tareas sin pasar por una sesión, con carga opcional de los minutos dedicados.
 - Decidir rápido (MVP, Max o Nada, con las horas del nivel elegido si se quieren descontar) o puntuar con cuatro totales (horas y puntos de MVP y de Max) las decisiones difíciles.
 - Ordenar por puntos por hora de cada salto (reglas en 6.5), cortar según las horas disponibles y pasar lo elegido a la semana actual o a la próxima.
+- En la semana, la lista muestra solo lo elegido que todavía no está en ninguna sesión de esa semana; lo ya ubicado queda plegado en «Ya en el calendario» y vuelve a la lista si se lo saca de su sesión.
 
 ### RF12 · Bloques y semana genérica
 - CRUD de bloques por día. Un bloque sin sesiones se puede marcar como hecho.

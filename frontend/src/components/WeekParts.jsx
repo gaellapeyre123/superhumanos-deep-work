@@ -125,13 +125,17 @@ export function DayColumn({ day, idx, isToday, isPast, onAdd, onAddBlock, onEdit
   );
 }
 
-export function TaskPanel({ tasks, monday, typeById, pred, agendado, onNew, ...handlers }) {
+export function TaskPanel({ tasks, monday, typeById, pred, agendado, enCalendario = new Set(), onNew, ...handlers }) {
   const { setNodeRef, isOver } = useDroppable({ id: 'panel' });
   // Primero lo que elegiste por puntaje; las fijas, al final.
   const semana = tasks.filter((t) => t.semana === monday).sort((x, y) => Number(x.fija) - Number(y.fija));
+  // Lo que ya pasaste al calendario sale de la lista: queda a la vista lo que falta ubicar.
+  const porUbicar = semana.filter((t) => !enCalendario.has(t.id));
+  const ubicadas = semana.filter((t) => enCalendario.has(t.id));
   const [todas, setTodas] = useState(null); // null = automático: la semana si hay algo elegido
+  const [verUbicadas, setVerUbicadas] = useState(false);
   const verTodas = todas ?? semana.length === 0;
-  const list = verTodas ? tasks : semana;
+  const list = verTodas ? tasks : porUbicar;
   const falta = faltaTotal(semana, pred);
   const sin = [falta.sin && `${falta.sin} sin estimado`, falta.wicked && `${falta.wicked} wicked`].filter(Boolean).join(' y ');
   return (
@@ -141,15 +145,23 @@ export function TaskPanel({ tasks, monday, typeById, pred, agendado, onNew, ...h
         <button className="link muted" onClick={onNew}>+ nueva</button>
       </div>
       <div className="choice">
-        <button className={verTodas ? '' : 'on'} onClick={() => setTodas(false)}>Semana {semana.length}</button>
+        <button className={verTodas ? '' : 'on'} onClick={() => setTodas(false)} title="Elegidas para esta semana que todavía no están en el calendario">Semana {porUbicar.length}</button>
         <button className={verTodas ? 'on' : ''} onClick={() => setTodas(true)}>Todas {tasks.length}</button>
       </div>
       {semana.length > 0 && !verTodas && (
         <p className="muted small pred">Faltan ≈ <strong>{fmtMin(falta.min)}</strong> y tenés {fmtMin(agendado)} agendados.{sin ? ` Sin predicción: ${sin}.` : ''}</p>
       )}
       <div className="task-list">
-        {list.length === 0 && <p className="muted small">{verTodas ? 'Sin tareas pendientes.' : <>Nada elegido para esta semana. <Link to="/bandeja">Elegí en la bandeja</Link>.</>}</p>}
+        {list.length === 0 && <p className="muted small">{verTodas ? 'Sin tareas pendientes.' : semana.length ? 'Todo lo de esta semana ya está en el calendario.' : <>Nada elegido para esta semana. <Link to="/bandeja">Elegí en la bandeja</Link>.</>}</p>}
         {list.map((t) => <DraggableTask key={t.id} task={t} type={typeById[t.type_id]} pred={pred} {...handlers} />)}
+        {!verTodas && ubicadas.length > 0 && (
+          <>
+            <button className="link muted small ubicadas-toggle" aria-expanded={verUbicadas} onClick={() => setVerUbicadas(!verUbicadas)}>
+              {verUbicadas ? '▾' : '▸'} Ya en el calendario: {ubicadas.length}
+            </button>
+            {verUbicadas && <div className="ubicadas">{ubicadas.map((t) => <DraggableTask key={t.id} task={t} type={typeById[t.type_id]} pred={pred} {...handlers} />)}</div>}
+          </>
+        )}
       </div>
       <p className="muted small hint">Arrastrá una tarea a una sesión, a un bloque o a un día. Soltala acá para sacarla.</p>
     </aside>

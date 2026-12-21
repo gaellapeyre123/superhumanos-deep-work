@@ -93,6 +93,9 @@ export default function Planner() {
   const agendado = week.days.flatMap((d) => d.sessions)
     .filter((s) => s.real_min == null && s.estado !== 'omitida' && s.fecha >= week.today)
     .reduce((a, s) => a + s.work_min_plan, 0);
+  // Tareas que ya están en alguna sesión de esta semana: salen de la lista de la semana.
+  const enCalendario = new Set(week.days.flatMap((d) => d.sessions).filter((s) => s.estado !== 'omitida')
+    .flatMap((s) => s.task_ids || (s.tasks || []).map((t) => t.id)));
   const unicos = (k) => [...new Set(tasks.map((t) => t[k]).filter(Boolean))];
   const dragged = taskById[dragData?.task_id];
   const handlers = {
@@ -128,7 +131,7 @@ export default function Planner() {
       {error && <p className="error" role="alert">{error}</p>}
       {msg && <p className="ok" role="status">{msg}</p>}
       <div className="planner">
-        <TaskPanel tasks={tasks.filter((t) => t.estado === 'pendiente')} monday={week.monday} typeById={typeById} pred={pred} agendado={agendado}
+        <TaskPanel tasks={tasks.filter((t) => t.estado === 'pendiente')} monday={week.monday} typeById={typeById} pred={pred} agendado={agendado} enCalendario={enCalendario}
           onToggle={toggle} onEdit={(task) => setModal({ task })} onNew={() => setModal({ task: { semana: week.monday } })} />
         <div className="week-grid">
           {week.days.map((day, idx) => (
