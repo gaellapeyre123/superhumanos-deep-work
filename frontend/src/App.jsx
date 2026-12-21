@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './auth.jsx';
 import Layout from './components/Layout.jsx';
 import Login from './pages/Login.jsx';
+import Bandeja from './pages/Bandeja.jsx';
 import Planner from './pages/Planner.jsx';
 import Session from './pages/Session.jsx';
 import Stats from './pages/Stats.jsx';
@@ -21,6 +22,7 @@ export default function App() {
       <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
       <Route path="/registro" element={user ? <Navigate to="/" replace /> : <Login registro />} />
       <Route path="/" element={<Private><Planner /></Private>} />
+      <Route path="/bandeja" element={<Private><Bandeja /></Private>} />
       <Route path="/sesion/:id" element={<Private><Session /></Private>} />
       <Route path="/datos" element={<Private><Stats /></Private>} />
       <Route path="/ajustes" element={<Private><Settings /></Private>} />

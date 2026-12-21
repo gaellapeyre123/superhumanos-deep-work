@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { beep, ESTADOS, fmtClock, fmtDay, fmtMin, notify } from '../lib.js';
 import ClosurePanel from '../components/ClosurePanel.jsx';
+import { SessionEditor } from '../components/SessionEditors.jsx';
 
 // ── Timer ─────────────────────────────────────────────────────
 function useNow(active) {
@@ -15,7 +16,23 @@ function useNow(active) {
   return now;
 }
 
-function Timer({ s, offset, onAction, busy, hideWork }) {
+/** Cambiar el tiempo o el tipo de reloj sin salir del timer. */
+function TimeControls({ s, onPatch, busy }) {
+  const set = (n) => onPatch({ work_min_plan: Math.min(600, Math.max(1, n)) });
+  return (
+    <div className="time-controls">
+      {!s.sin_limite && <>
+        <button className="btn small ghost" disabled={busy || s.work_min_plan <= 5} onClick={() => set(s.work_min_plan - 5)}>−5 min</button>
+        <button className="btn small ghost" disabled={busy || s.work_min_plan >= 600} onClick={() => set(s.work_min_plan + 5)}>+5 min</button>
+      </>}
+      <button className="link muted" disabled={busy} onClick={() => onPatch({ sin_limite: !s.sin_limite })}>
+        {s.sin_limite ? 'Pasar a cuenta regresiva' : 'Pasar a cronómetro, sin límite'}
+      </button>
+    </div>
+  );
+}
+
+function Timer({ s, offset, onAction, onPatch, busy, hideWork }) {
   const running = ['trabajando', 'pausada', 'descansando'].includes(s.estado);
   const now = useNow(running) + offset;
   const planWork = s.work_min_plan * 60000;
@@ -34,15 +51,27 @@ function Timer({ s, offset, onAction, busy, hideWork }) {
     elapsed = s.work_ended_at - s.started_at - s.paused_ms;
   }
   // Con el trabajo terminado se muestra lo trabajado (no lo que faltaba).
-  const finishedWork = !running && phase === 'Trabajo' && Boolean(s.work_ended_at);
-  const over = !finishedWork && elapsed > plan;
-  const shown = finishedWork ? elapsed : over ? elapsed - plan : plan - elapsed;
-  const pct = Math.min(1, plan ? elapsed / plan : 0);
+  const finishedWork = !running && phase === 'Trabajo' && s.real_min != null;
+  const libre = phase === 'Trabajo' && s.sin_limite; // cronómetro: sube desde 0 y nunca se pasa
+  const over = !finishedWork && !libre && elapsed > plan;
+  let shown = over ? elapsed - plan : plan - elapsed;
+  if (libre) shown = elapsed;
+  if (finishedWork) shown = s.real_min * 60000; // el tiempo real, también si se corrigió a mano
+  const vuelta = finishedWork ? 1 : (elapsed % 3600000) / 3600000; // sin límite: una vuelta por hora
+  const pct = libre ? vuelta : Math.min(1, plan ? elapsed / plan : 0);
+  const reloj = `${over ? '+' : ''}${fmtClock(s.estado === 'planificada' && !libre ? planWork : shown)}`;
+  let sub = `de ${phase === 'Trabajo' ? s.work_min_plan : s.break_min_plan} min`;
+  if (hideWork && phase === 'Trabajo') sub = 'tiempo oculto hasta cerrar';
+  else if (finishedWork) sub = libre || s.manual ? 'trabajados' : `trabajados de ${s.work_min_plan} min planificados`;
+  else if (over) sub = 'tiempo extra';
+  else if (libre) sub = 'sin límite de tiempo';
+  else if (s.estado === 'planificada') sub = `${s.work_min_plan} min de trabajo · ${s.break_min_plan} de descanso`;
 
   // Aviso único al llegar al tiempo planificado: no cambia de fase (spec R8).
   const notified = useRef({});
   useEffect(() => {
     const key = `${phase}-${s.id}`;
+    if (!over) notified.current[key] = false; // si agregaste tiempo, vuelve a avisar al llegar
     if (running && s.estado !== 'pausada' && over && !notified.current[key]) {
       notified.current[key] = true;
       beep();
@@ -71,10 +100,10 @@ function Timer({ s, offset, onAction, busy, hideWork }) {
           {hideWork && phase === 'Trabajo' ? (
             <span className="timer-clock hidden-clock" title="Se muestra después del cierre, para no sesgar la estimación a ciegas">oculto</span>
           ) : (
-            <span className="timer-clock" aria-live="off">{over ? '+' : ''}{fmtClock(s.estado === 'planificada' ? planWork : shown)}</span>
+            <span className={`timer-clock len-${reloj.length}`} aria-live="off">{reloj}</span>
           )}
           <span className="timer-sub">
-            {hideWork && phase === 'Trabajo' ? 'tiempo oculto hasta cerrar' : finishedWork ? `trabajados de ${s.work_min_plan} min planificados` : over ? 'tiempo extra' : s.estado === 'planificada' ? `${s.work_min_plan} min de trabajo · ${s.break_min_plan} de descanso` : `de ${phase === 'Trabajo' ? s.work_min_plan : s.break_min_plan} min`}
+            {sub}
           </span>
         </div>
       </div>
@@ -91,6 +120,7 @@ function Timer({ s, offset, onAction, busy, hideWork }) {
         {s.estado === 'trabajo_terminado' && <button className="btn ghost" disabled={busy} onClick={() => onAction('start-break')}>Empezar descanso</button>}
         {s.estado === 'descansando' && <button className="btn ghost" disabled={busy} onClick={() => onAction('end-break')}>Terminar descanso</button>}
       </div>
+      {['planificada', 'trabajando', 'pausada'].includes(s.estado) && <TimeControls s={s} onPatch={onPatch} busy={busy} />}
     </div>
   );
 }
@@ -224,6 +254,8 @@ export default function Session() {
   const [offset, setOffset] = useState(0);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [edit, setEdit] = useState(null);
+  const navigate = useNavigate();
 
   const load = useCallback(async () => {
     try {
@@ -250,6 +282,18 @@ export default function Session() {
       setBusy(false);
     }
   }
+  async function patch(body) {
+    setBusy(true);
+    setError(null);
+    try { await api.patch(`/sessions/${id}`, body); await load(); } catch (e) { setError(e.message); }
+    setBusy(false);
+  }
+  async function abrirEditor() {
+    try {
+      const [t, ty] = await Promise.all([api.get('/tasks'), api.get('/types')]);
+      setEdit({ tasks: t.tasks, types: ty.types });
+    } catch (e) { setError(e.message); }
+  }
   const addDistraction = useCallback(async () => {
     try { await api.post(`/sessions/${id}/distractions`, {}); load(); } catch (e) { setError(e.message); }
   }, [id, load]);
@@ -260,22 +304,29 @@ export default function Session() {
   const locked = ['cerrada', 'omitida'].includes(s.estado);
   const closable = ['trabajo_terminado', 'descansando', 'descanso_terminado'].includes(s.estado);
   const working = ['trabajando', 'pausada'].includes(s.estado);
+  const titulo = d.tasks.map((t) => t.titulo).join(' + ') || d.type_nombre || 'una sesión sin tarea';
 
   return (
     <div className="session-page">
       <div className="session-head">
         <div>
           <p className="indice"><Link to="/">Semana</Link> · {fmtDay(s.fecha)} · {d.template?.nombre || 'Sesión'}</p>
-          <h1 className="h1">Vamos a trabajar en <span className="glow">{d.task?.titulo || 'una sesión sin tarea'}</span></h1>
-          {!d.task && s.estado === 'planificada' && <p className="muted small">Podés asignarle una tarea desde la semana (arrastrándola), o trabajar igual.</p>}
+          <h1 className="h1">Vamos a trabajar en <span className="glow">{titulo}</span></h1>
+          {d.tasks.filter((t) => t.wicked).map((t) => (
+            <p key={t.id} className="muted small">«{t.titulo}» es wicked: no tiene un final medible. Está terminada cuando: <strong>{t.criterio || 'estés satisfecho con el resultado'}</strong>.</p>
+          ))}
+          {!d.task && s.estado === 'planificada' && <p className="muted small">Podés ponerle una o varias tareas con «Editar sesión», o trabajar igual.</p>}
         </div>
-        {s.estado === 'planificada' && <button className="link muted" onClick={() => action('skip')}>Omitir sesión</button>}
+        <div className="row">
+          <button className="btn small ghost" onClick={abrirEditor}>Editar sesión</button>
+          {s.estado === 'planificada' && <button className="link muted" onClick={() => action('skip')}>Omitir sesión</button>}
+        </div>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
 
       <div className={`session-grid${working ? ' focus' : ''}`}>
         <div className="col-main">
-          <Timer s={s} offset={offset} onAction={action} busy={busy}
+          <Timer s={s} offset={offset} onAction={action} onPatch={patch} busy={busy}
             hideWork={closable && (d.modo_cierre === 'periodizado' || d.closure?.estado === 'borrador')} />
           {(working || d.distractions.length > 0) && (
             <Distractions s={s} list={d.distractions} onAdd={addDistraction} onUpdate={updateDistraction} />
@@ -291,9 +342,13 @@ export default function Session() {
       </div>
       {s.estado === 'cerrada' && (
         <div className="closed-strip">
-          Sesión cerrada · real {fmtMin(s.real_min)} de {s.work_min_plan} min planificados
+          Sesión cerrada · real {fmtMin(s.real_min)}{s.manual ? ' · cargada a mano' : s.sin_limite ? ' · sin límite de tiempo' : ` de ${s.work_min_plan} min planificados`}
           {s.postit_estimado_min ? ` · estimado ${s.postit_estimado_min} min` : ''}
         </div>
+      )}
+      {edit && (
+        <SessionEditor session={s} types={edit.types} tasks={edit.tasks} onClose={() => setEdit(null)}
+          onSaved={() => { setEdit(null); load(); }} onDeleted={() => navigate('/')} />
       )}
     </div>
   );

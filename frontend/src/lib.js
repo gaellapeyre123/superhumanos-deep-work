@@ -8,6 +8,19 @@ export function addDays(dateStr, n) {
   return d.toISOString().slice(0, 10);
 }
 
+/** Hoy en la hora local del dispositivo. */
+export function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export const weekday = (dateStr) => (new Date(`${dateStr}T00:00:00Z`).getUTCDay() + 6) % 7; // 0 = lunes
+export const mondayOf = (dateStr) => addDays(dateStr, -weekday(dateStr));
+
+/** 780 ↔ "13:00" (minutos desde las 00:00). */
+export const toTime = (min) => (min == null ? '' : `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`);
+export const fromTime = (v) => (v ? Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5)) : null);
+
 export function fmtDay(dateStr) {
   const d = new Date(`${dateStr}T00:00:00Z`);
   return `${d.getUTCDate()} ${MESES[d.getUTCMonth()]}`;

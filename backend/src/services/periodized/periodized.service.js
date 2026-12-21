@@ -8,6 +8,7 @@ import { usersRepo } from '../../repositories/users.repo.js';
 import { bankRepo, closuresRepo } from '../../repositories/bank.repo.js';
 import { sessionsRepo } from '../../repositories/sessions.repo.js';
 import { tasksRepo, metricsRepo } from '../../repositories/catalog.repo.js';
+import { withProgress } from '../catalog.service.js';
 import { applyCommonClose, assertClosable, sessionRatio } from '../sessions.service.js';
 import { THEMES, THEME_NAMES, applyPick, drawForTheme, isProblem } from './draw.js';
 
@@ -74,7 +75,7 @@ export async function getClosure(db, userId, id) {
     activeByTheme(db, userId),
     c.session_id ? sessionsRepo.get(db, userId, c.session_id) : null,
   ]);
-  const task = session?.task_id ? await tasksRepo.get(db, userId, session.task_id) : null;
+  const [task = null] = session?.task_id ? await withProgress(db, userId, [await tasksRepo.get(db, userId, session.task_id)]) : [];
   const user = await usersRepo.findById(db, userId);
   const numero = c.numero ?? user.cierres_base + (await closuresRepo.confirmedCount(db, userId)) + 1;
   const preguntas = items.map((it) => {
@@ -165,7 +166,7 @@ export async function confirmClosure(db, userId, closureId, body) {
   });
 
   const user = await usersRepo.findById(db, userId);
-  const task = session.task_id ? await tasksRepo.get(db, userId, session.task_id) : null;
+  const [task = null] = session.task_id ? await withProgress(db, userId, [await tasksRepo.get(db, userId, session.task_id)]) : [];
 
   await db.transaction(async (trx) => {
     const updated = await trx('closures').where({ id: closureId, user_id: userId, estado: 'borrador' }).update({

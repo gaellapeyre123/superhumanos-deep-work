@@ -66,6 +66,12 @@ Cómo correr la suite automática: `cd backend && npm test`.
 | T39 | R14: valor de la hora y costo de distracciones | 60 min a 60/h, 1 medida de 2′ + 1 sin medir × 5′ | ✅ |
 | T40 | RF9, CB14: mapa de 365 días; calibrador sin datos | Usuario nuevo | ✅ |
 
+### Bandeja, bloques y sesiones a medida (`tests/bandeja.test.js`, versión del 2026-12-21)
+
+15 pruebas: importar una lista sin duplicar, plan de la semana, completar fuera de una sesión, varias tareas por sesión, reparto del tiempo, sesión sin límite, tiempo editable en cada estado, sesiones pasadas, bloques, semana genérica (copia única, compromisos de una sola vez, sesiones faltantes) y predicción por categoría con tareas wicked afuera. ✅
+
+En el frontend, `npm test` corre 15 pruebas del lector de listas, el cálculo por saltos y la predicción. ✅
+
 ## 3. Pruebas manuales (E2E en navegador)
 
 Ejecutadas el 2026-11-14 en local (Chrome, 1440 × 900 y 800 px de ancho) sobre la cuenta demo.
@@ -85,6 +91,20 @@ Ejecutadas el 2026-11-14 en local (Chrome, 1440 × 900 y 800 px de ancho) sobre 
 | M11 | Responder y confirmar | Una línea por tema con ✓ / ✗ / N/A y el ratio real/estimado | ✅ |
 | M12 | Ir a Datos | Rachas, mapa de 12 meses, constancia mensual, resumen semanal, calibrador y resumen periodizado | ✅ |
 
+Ejecutadas el 2026-12-21 en local, en escritorio (1360 px) y celular (375 px):
+
+| # | Paso | Resultado |
+|---|---|---|
+| M13 | Pegar una lista de 30 renglones: 27 tareas y 3 eventos con día y hora en la semana | ✅ |
+| M14 | Puntuar, calcular con 12 h y pasar a la semana | ✅ |
+| M15 | Arrastrar una tarea a un día, a una sesión con otra tarea y a una sesión dentro de un bloque | ✅ |
+| M16 | Completar una tarea fuera de una sesión y cargar 25 minutos | ✅ |
+| M17 | Guardar la semana genérica y pasar a la próxima: se copia sola | ✅ |
+| M18 | Cargar una sesión pasada, corregir su tiempo y borrarla | ✅ |
+| M19 | Timer 1 h 05 pasado del plan: `+1:05:39` entra en el círculo | ✅ |
+| M20 | Sumar 5 minutos y pasar a cronómetro con la sesión en curso | ✅ |
+| M21 | Corregir el tiempo al terminar y cerrar con dos tareas, una wicked | ✅ |
+
 ### Defectos encontrados y corregidos durante el QA
 
 | # | Defecto | Corrección |
@@ -94,6 +114,9 @@ Ejecutadas el 2026-11-14 en local (Chrome, 1440 × 900 y 800 px de ancho) sobre 
 | D3 | Al cerrar, el timer mostraba lo que *faltaba* en vez de lo *trabajado* | Con el trabajo terminado se muestra el tiempo trabajado |
 | D4 | El reloj de trabajo seguía visible en el cierre periodizado y sesgaba la estimación a ciegas | Se oculta hasta confirmar el cierre |
 | D5 | Los botones Sí/No se estiraban a todo el ancho | `align-self: flex-start` |
+| D6 | Pasada más de una hora del plan, el reloj se salía del círculo | El tamaño de la letra depende del círculo y de la cantidad de caracteres |
+| D7 | Los compromisos de una sola vez entraban en la semana genérica | Campo `unico` en los bloques |
+| D8 | La genérica no completaba un día que ya tenía alguna sesión suelta | Agrega solo las que faltan |
 
 ## 4. Pruebas en producción
 

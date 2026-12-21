@@ -9,7 +9,12 @@ export function toSession(r) {
     fecha: r.fecha,
     posicion: r.posicion,
     template_id: r.template_id,
-    task_id: r.task_id,
+    task_ids: [],
+    task_id: null, // la primera de task_ids; las dos salen de session_tasks (ver withTasks)
+    block_id: r.block_id ?? null,
+    type_id: r.type_id ?? null,
+    sin_limite: bool(r.sin_limite),
+    manual: bool(r.manual),
     work_min_plan: r.work_min_plan,
     break_min_plan: r.break_min_plan,
     estado: r.estado,
@@ -30,14 +35,33 @@ export function toSession(r) {
   };
 }
 
+/** Completa las tareas de cada sesión desde session_tasks. */
+async function withTasks(db, userId, sessions) {
+  if (!sessions.length) return sessions;
+  const q = db('session_tasks as st').join('dw_sessions as s', 's.id', 'st.session_id').where('s.user_id', userId);
+  if (sessions.length === 1) q.andWhere('s.id', sessions[0].id);
+  const byId = Object.fromEntries(sessions.map((s) => [s.id, s]));
+  for (const r of await q.orderBy('st.id').select('st.session_id', 'st.task_id')) byId[r.session_id]?.task_ids.push(r.task_id);
+  for (const s of sessions) s.task_id = s.task_ids[0] ?? null;
+  return sessions;
+}
+
 export const sessionsRepo = {
-  get: async (db, userId, id) => toSession(await db('dw_sessions').where({ user_id: userId, id }).first()),
-  listRange: async (db, userId, from, to) =>
-    (await db('dw_sessions').where({ user_id: userId }).whereBetween('fecha', [from, to]).orderBy(['fecha', 'posicion', 'id'])).map(toSession),
-  listAll: async (db, userId) => (await db('dw_sessions').where({ user_id: userId }).orderBy(['fecha', 'posicion'])).map(toSession),
+  get: async (db, userId, id) => {
+    const s = toSession(await db('dw_sessions').where({ user_id: userId, id }).first());
+    return s && (await withTasks(db, userId, [s]))[0];
+  },
+  listRange: async (db, userId, from, to) => withTasks(db, userId,
+    (await db('dw_sessions').where({ user_id: userId }).whereBetween('fecha', [from, to]).orderBy(['fecha', 'posicion', 'id'])).map(toSession)),
+  listAll: async (db, userId) => withTasks(db, userId, (await db('dw_sessions').where({ user_id: userId }).orderBy(['fecha', 'posicion'])).map(toSession)),
+  addTask: (db, sessionId, taskId) => db('session_tasks').insert({ session_id: sessionId, task_id: taskId }).onConflict(['session_id', 'task_id']).ignore(),
+  removeTask: (db, sessionId, taskId) => db('session_tasks').where({ session_id: sessionId, ...(taskId ? { task_id: taskId } : {}) }).delete(),
   countOnDate: async (db, userId, fecha) => Number((await db('dw_sessions').where({ user_id: userId, fecha }).count({ n: '*' }).first()).n),
   maxPosition: async (db, userId, fecha) => Number((await db('dw_sessions').where({ user_id: userId, fecha }).max({ m: 'posicion' }).first()).m) || 0,
-  findActive: async (db, userId) => toSession(await db('dw_sessions').where({ user_id: userId }).whereIn('estado', ACTIVE_STATES).first()),
+  findActive: async (db, userId) => {
+    const s = toSession(await db('dw_sessions').where({ user_id: userId }).whereIn('estado', ACTIVE_STATES).first());
+    return s && (await withTasks(db, userId, [s]))[0];
+  },
   create: (db, userId, row) => insertId(db, 'dw_sessions', { ...row, user_id: userId }),
   update: (db, userId, id, patch) => db('dw_sessions').where({ user_id: userId, id }).update(patch),
   remove: (db, userId, id) => db('dw_sessions').where({ user_id: userId, id }).delete(),

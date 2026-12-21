@@ -86,11 +86,12 @@ export default function Stats() {
   const [week, setWeek] = useState(null);
   const [cal, setCal] = useState(null);
   const [per, setPer] = useState(null);
+  const [pred, setPred] = useState(null);
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    Promise.all([api.get('/stats/heatmap'), api.get('/stats/streaks'), api.get('/stats/calibration')])
-      .then(([h, s, c]) => { setHm(h); setStreaks(s); setCal(c); })
+    Promise.all([api.get('/stats/heatmap'), api.get('/stats/streaks'), api.get('/stats/calibration'), api.get('/stats/prediction')])
+      .then(([h, s, c, p]) => { setHm(h); setStreaks(s); setCal(c); setPred(p); })
       .catch((e) => setError(e.message));
   }, []);
   useEffect(() => {
@@ -173,6 +174,25 @@ export default function Stats() {
           </tbody>
         </table>
         <p className="muted small">Si tus tareas de un tipo tardan 1,4× lo que estimás, el post-it te lo recuerda la próxima vez.</p>
+      </section>
+
+      <section className="panel">
+        <div className="panel-head"><h2>Cuánto te lleva cada tipo de trabajo</h2><span className="muted small">tareas terminadas, sumando todas sus sesiones</span></div>
+        {pred.categorias.length === 0 ? (
+          <p className="muted small">Ponele una categoría a tus tareas (por ejemplo, «Guiones de videos»). Con {pred.minimo} terminadas, acá ves cuánto te llevan de verdad y la app predice las próximas.</p>
+        ) : (
+          <table className="table">
+            <thead><tr><th>Categoría</th><th>Tareas</th><th>Lo normal</th><th>Entre</th><th>Real / estimado</th></tr></thead>
+            <tbody>
+              {pred.categorias.map((c) => (
+                <tr key={c.categoria}><td>{c.categoria}</td><td>{c.n}</td>
+                  {c.mediana == null ? <td colSpan={2} className="muted">faltan {pred.minimo - c.n} para predecir</td> : <><td><strong>{fmtMin(c.mediana)}</strong></td><td>{fmtMin(c.desde)} y {fmtMin(c.hasta)}</td></>}
+                  <td>{c.ratio == null ? '—' : `${String(c.ratio).replace('.', ',')}×`}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <p className="muted small">Las tareas wicked quedan afuera: no tienen un final medible y ensuciarían la predicción.</p>
       </section>
 
       {showPer && (

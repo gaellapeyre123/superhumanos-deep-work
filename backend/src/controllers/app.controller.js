@@ -1,5 +1,6 @@
 // Controladores: traducen HTTP ⇄ servicios. Sin lógica de negocio acá.
 import * as catalog from '../services/catalog.service.js';
+import * as blocks from '../services/blocks.service.js';
 import * as sessions from '../services/sessions.service.js';
 import * as periodized from '../services/periodized/periodized.service.js';
 import * as stats from '../services/stats.service.js';
@@ -22,6 +23,8 @@ export const tasksController = {
   list: async (req, res) => res.json({ tasks: await catalog.listTasks(...ctx(req), req.query) }),
   create: async (req, res) => res.status(201).json({ task: await catalog.createTask(...ctx(req), req.body) }),
   update: async (req, res) => res.json({ task: await catalog.updateTask(...ctx(req), req.params.id, req.body) }),
+  bulk: async (req, res) => res.status(201).json(await catalog.bulkCreate(...ctx(req), req.body)),
+  plan: async (req, res) => res.json({ tasks: await catalog.planWeek(...ctx(req), req.body) }),
   remove: async (req, res) => { await catalog.deleteTask(...ctx(req), req.params.id); res.status(204).end(); },
 };
 
@@ -47,10 +50,11 @@ export const sessionsController = {
   week: async (req, res) => res.json(await sessions.getWeek(...ctx(req), req.query.start)),
   active: async (req, res) => res.json(await sessions.getActive(...ctx(req))),
   create: async (req, res) => res.status(201).json({ sessions: await sessions.createSessions(...ctx(req), req.body) }),
-  update: async (req, res) => res.json({ session: await sessions.updatePlannedSession(...ctx(req), req.params.id, req.body) }),
+  update: async (req, res) => res.json({ session: await sessions.updateSession(...ctx(req), req.params.id, req.body) }),
+  manual: async (req, res) => res.status(201).json({ session: await sessions.createManual(...ctx(req), req.body) }),
   remove: async (req, res) => { await sessions.deleteSession(...ctx(req), req.params.id); res.status(204).end(); },
   assign: async (req, res) => res.json({ session: await sessions.assignTask(...ctx(req), req.params.id, req.body) }),
-  unassign: async (req, res) => res.json({ session: await sessions.unassignTask(...ctx(req), req.params.id) }),
+  unassign: async (req, res) => res.json({ session: await sessions.unassignTask(...ctx(req), req.params.id, req.params.taskId) }),
   detail: async (req, res) => res.json(await sessions.getSessionDetail(...ctx(req), req.params.id)),
   postit: async (req, res) => res.json({ session: await sessions.savePostit(...ctx(req), req.params.id, req.body) }),
   checklist: async (req, res) => res.json({ checklist: await sessions.toggleChecklist(...ctx(req), req.params.id, req.params.itemId, req.body.hecho) }),
@@ -61,6 +65,15 @@ export const sessionsController = {
   addDistraction: async (req, res) => res.status(201).json({ distractions: await sessions.addDistraction(...ctx(req), req.params.id, req.body) }),
   updateDistraction: async (req, res) => res.json({ distractions: await sessions.updateDistraction(...ctx(req), req.params.id, req.body) }),
   closeSimple: async (req, res) => res.json(await sessions.closeSimple(...ctx(req), req.params.id, req.body)),
+};
+
+export const blocksController = {
+  create: async (req, res) => res.status(201).json({ block: await blocks.createBlock(...ctx(req), req.body) }),
+  update: async (req, res) => res.json({ block: await blocks.updateBlock(...ctx(req), req.params.id, req.body) }),
+  remove: async (req, res) => { await blocks.deleteBlock(...ctx(req), req.params.id); res.status(204).end(); },
+  saveGeneric: async (req, res) => res.json(await blocks.saveGeneric(...ctx(req), req.body.monday)),
+  applyGeneric: async (req, res) => res.json(await blocks.applyGeneric(...ctx(req), req.body.monday)),
+  autoGeneric: async (req, res) => res.json(await blocks.setAuto(...ctx(req), req.body.auto)),
 };
 
 export const closuresController = {
@@ -75,6 +88,7 @@ export const statsController = {
   streaks: async (req, res) => res.json(await stats.streaks(...ctx(req))),
   week: async (req, res) => res.json(await stats.weekSummary(...ctx(req), req.query.start)),
   calibration: async (req, res) => res.json(await stats.calibration(...ctx(req))),
+  prediction: async (req, res) => res.json(await stats.prediccion(...ctx(req))),
   periodized: async (req, res) => res.json(await periodized.weeklyPeriodized(...ctx(req), req.query.start)),
 };
 

@@ -36,13 +36,13 @@ function CommonFields({ detail, state, set, showMetrics }) {
         <span className="label">¿Se completó la sesión?</span>
         <Choice name="Sesión completada" value={state.sesion_completada} onChange={(v) => set({ sesion_completada: v })} options={[[true, 'Sí'], [false, 'No']]} />
       </div>
-      {detail.task && (
-        <div className="field">
-          <span className="label">¿Y la tarea «{detail.task.titulo}»?</span>
-          <Choice name="Tarea completada" value={state.tarea_completada} onChange={(v) => set({ tarea_completada: v })} options={[['si', 'Completa'], ['parcial', 'Parcial'], ['no', 'No']]} />
-          <span className="muted small">La sesión se puede completar aunque la tarea no.</span>
+      {detail.tasks.map((t, i) => (
+        <div className="field" key={t.id}>
+          <span className="label">{t.wicked ? <>¿Terminaste «{t.titulo}»? Se termina cuando: {t.criterio || 'estás satisfecho con el resultado'}</> : <>¿Y la tarea «{t.titulo}»?</>}</span>
+          <Choice name={`Tarea ${t.titulo}`} value={state.tareas[t.id]} onChange={(v) => set({ tareas: { ...state.tareas, [t.id]: v } })} options={[['si', 'Completa'], ['parcial', 'Parcial'], ['no', 'No']]} />
+          {i === detail.tasks.length - 1 && <span className="muted small">La sesión se puede completar aunque la tarea no.</span>}
         </div>
-      )}
+      ))}
       {detail.objectives.length > 0 && (
         <div className="field">
           <span className="label">Objetivos clave logrados</span>
@@ -72,7 +72,7 @@ function CommonFields({ detail, state, set, showMetrics }) {
 function commonPayload(detail, st) {
   return {
     sesion_completada: st.sesion_completada,
-    tarea_completada: detail.task ? st.tarea_completada : null,
+    tareas: detail.tasks.map((t) => ({ id: t.id, estado: st.tareas[t.id] })),
     resumen: st.resumen || null,
     objetivos: detail.objectives.map((o) => ({ id: o.id, logrado: !!st.objetivos[o.id] })),
     ajuste: st.ajuste || null,
@@ -84,7 +84,7 @@ function initialState(detail) {
   const distr = detail.metrics.find((m) => m.clave === 'distracciones');
   if (distr && metricas[distr.id] == null) metricas[distr.id] = String(detail.distractions.length);
   return {
-    sesion_completada: null, tarea_completada: null, resumen: '', objetivos: {}, metricas, ajuste: '', por_que: '',
+    sesion_completada: null, tareas: {}, resumen: '', objetivos: {}, metricas, ajuste: '', por_que: '',
   };
 }
 
@@ -96,7 +96,7 @@ function SimpleClosure({ detail, onDone }) {
   async function submit(e) {
     e.preventDefault();
     if (st.sesion_completada == null) return setError('Indicá si completaste la sesión.');
-    if (detail.task && !st.tarea_completada) return setError('Indicá si completaste la tarea.');
+    if (detail.tasks.some((t) => !st.tareas[t.id])) return setError('Indicá si completaste cada tarea.');
     try {
       await api.post(`/sessions/${detail.session.id}/close`, {
         ...commonPayload(detail, st),
@@ -143,7 +143,7 @@ function PeriodizedClosure({ detail, onDone }) {
   async function submit(e) {
     e.preventDefault();
     if (st.sesion_completada == null) return setError('Indicá si completaste la sesión.');
-    if (detail.task && !st.tarea_completada) return setError('Indicá si completaste la tarea.');
+    if (detail.tasks.some((t) => !st.tareas[t.id])) return setError('Indicá si completaste cada tarea.');
     const pending = c.preguntas.filter((p) => !p.sin_pregunta && !p.na_automatico && (() => {
       const a = answers[p.item_id] || {};
       return p.requiere ? !(a.respuesta === 'na' || a.dato?.estimado_min) : !a.respuesta;
@@ -233,15 +233,17 @@ function PeriodizedResult({ c, detail }) {
 
 function SimpleResult({ detail }) {
   const s = detail.session;
-  const est = s.postit_estimado_min || detail.task?.estimado_min;
+  // Una tarea repartida en varias sesiones no sirve como estimado de esta.
+  const unica = detail.tasks.length === 1 && detail.task.sesiones === 1 && !detail.task.wicked;
+  const est = s.postit_estimado_min || (unica ? detail.task.estimado_min : null);
   const ratio = est && s.real_min != null ? Math.round((s.real_min / est) * 100) / 100 : null;
   return (
     <section className="panel closure-result">
       <div className="panel-head"><h2>Cierre</h2></div>
       <dl className="kv">
         <dt>Sesión</dt><dd>{s.sesion_completada ? 'Completada' : 'No completada'}</dd>
-        {detail.task && <><dt>Tarea</dt><dd>{{ si: 'Completa', parcial: 'Parcial', no: 'No' }[s.tarea_completada] || '—'}</dd></>}
-        <dt>Tiempo real</dt><dd>{fmtMin(s.real_min)} <span className="muted">/ {s.work_min_plan} planificados</span></dd>
+        {detail.task && <><dt>{detail.tasks.length > 1 ? 'Tareas' : 'Tarea'}</dt><dd>{{ si: 'Completa', parcial: 'Parcial', no: 'No' }[s.tarea_completada] || '—'}</dd></>}
+        <dt>Tiempo real</dt><dd>{fmtMin(s.real_min)}{!s.manual && !s.sin_limite && <span className="muted"> / {s.work_min_plan} planificados</span>}</dd>
         {ratio != null && <><dt>Real / estimado</dt><dd className={ratio < 0.8 || ratio > 1.25 ? 'warn' : ''}>{String(ratio).replace('.', ',')}</dd></>}
         {detail.metrics.map((m) => (
           <span key={m.id} className="kv-pair"><dt>{m.nombre}</dt><dd>{detail.metric_values[m.id] ?? '—'}</dd></span>

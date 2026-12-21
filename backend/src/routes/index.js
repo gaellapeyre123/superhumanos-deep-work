@@ -3,7 +3,7 @@ import { handle, loginLimiter, requireAuth, validate } from '../middlewares/inde
 import * as S from '../validators/schemas.js';
 import { authController } from '../controllers/auth.controller.js';
 import {
-  bankController, closuresController, metricsController, sessionsController, settingsController,
+  bankController, blocksController, closuresController, metricsController, sessionsController, settingsController,
   stateController, statsController, tasksController, templatesController, typesController,
 } from '../controllers/app.controller.js';
 
@@ -31,6 +31,8 @@ export function buildRouter() {
 
   r.get('/tasks', validate({ query: S.tasks.query }), handle(tasksController.list));
   r.post('/tasks', validate({ body: S.tasks.create }), handle(tasksController.create));
+  r.post('/tasks/bulk', validate({ body: S.tasks.bulk }), handle(tasksController.bulk));
+  r.put('/tasks/plan', validate({ body: S.tasks.plan }), handle(tasksController.plan));
   r.patch('/tasks/:id', id, validate({ body: S.tasks.update }), handle(tasksController.update));
   r.delete('/tasks/:id', id, handle(tasksController.remove));
 
@@ -50,10 +52,20 @@ export function buildRouter() {
   r.get('/active', handle(sessionsController.active));
   r.get('/week', validate({ query: S.sessions.week }), handle(sessionsController.week));
   r.post('/sessions', validate({ body: S.sessions.create }), handle(sessionsController.create));
+  r.post('/sessions/manual', validate({ body: S.sessions.manual }), handle(sessionsController.manual));
   r.patch('/sessions/:id', id, validate({ body: S.sessions.update }), handle(sessionsController.update));
   r.delete('/sessions/:id', id, handle(sessionsController.remove));
   r.put('/sessions/:id/task', id, validate({ body: S.sessions.assign }), handle(sessionsController.assign));
   r.delete('/sessions/:id/task', id, handle(sessionsController.unassign));
+  r.delete('/sessions/:id/tasks/:taskId', validate({ params: S.params.idTask }), handle(sessionsController.unassign));
+
+  // Bloques y semana genérica
+  r.post('/blocks', validate({ body: S.blocks.create }), handle(blocksController.create));
+  r.patch('/blocks/:id', id, validate({ body: S.blocks.update }), handle(blocksController.update));
+  r.delete('/blocks/:id', id, handle(blocksController.remove));
+  r.put('/generic-week', validate({ body: S.blocks.generic }), handle(blocksController.saveGeneric));
+  r.post('/generic-week/apply', validate({ body: S.blocks.generic }), handle(blocksController.applyGeneric));
+  r.patch('/generic-week', validate({ body: S.blocks.genericAuto }), handle(blocksController.autoGeneric));
 
   // Ejecución
   r.get('/sessions/:id', id, handle(sessionsController.detail));
@@ -81,6 +93,7 @@ export function buildRouter() {
   r.get('/stats/streaks', handle(statsController.streaks));
   r.get('/stats/week', validate({ query: S.weekQuery }), handle(statsController.week));
   r.get('/stats/calibration', handle(statsController.calibration));
+  r.get('/stats/prediction', handle(statsController.prediction));
   r.get('/stats/periodized', validate({ query: S.weekQuery }), handle(statsController.periodized));
 
   r.get('/state/export', handle(stateController.export));

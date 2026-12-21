@@ -13,10 +13,15 @@ Aplicación web full stack para **planificar, ejecutar y medir sesiones de Deep 
 
 ## Qué hace
 
+- **Bandeja de entrada:** se pega la lista cruda y la app la divide en tareas. Cada una se puntúa con los **totales** de su versión MVP y su versión Max (horas y puntos); la app calcula la diferencia, ordena por puntos por hora, corta según las horas disponibles y pasa solo lo elegido a la semana.
+- **Bloques del día** (mañana, gimnasio, una reunión) con o sin sesiones adentro, y **semana genérica** que se copia sola en cada semana nueva.
 - **Planificador semanal:** panel de tareas y semana de lunes a domingo. Se agregan sesiones por día y se **arrastran tareas a las sesiones**. Distingue a simple vista una sesión *agendada sin tarea* (contorno punteado) de una *con tarea* (tarjeta llena).
 - **Tipos de tarea editables:** por defecto *Deep Work*, *Shallow Work* y *Creative Work*.
 - **Plantillas de sesión:** duración de trabajo/descanso (default 90/20) y checklist del ritual previo.
 - **Ejecución:** ritual previo, post-it (objetivo + minutos estimados), objetivos clave y timer de trabajo y descanso. **El timer no pasa solo al descanso**: avisa y cuenta tiempo extra hasta que el usuario decide.
+- **Cuenta regresiva o cronómetro sin límite**, con el tiempo editable antes, durante y después de la sesión. También se cargan sesiones pasadas hechas sin el timer.
+- **Varias tareas por sesión y varias sesiones por tarea.** Las tareas también se completan fuera de una sesión.
+- **Predicción por categoría** («Guiones de videos»): cuánto llevan de verdad las tareas parecidas. Las tareas *wicked*, sin final medible, llevan un criterio propio y quedan fuera del cálculo.
 - **Botón de distracción** (o tecla `D`): registra el minuto; «Volví» mide la duración.
 - **Calibrador de estimaciones:** ratio real/estimado por tipo de tarea, mostrado junto al post-it.
 - **Cierre de sesión:** sesión completada y tarea completada por separado, resumen en texto y tiempo real vs. esperado.

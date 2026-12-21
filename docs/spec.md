@@ -35,6 +35,12 @@ Despliegue: frontend estático y backend Node en Hostinger, base MySQL en Hostin
 - **Tipo de tarea:** categoría editable. Por defecto: *Deep Work*, *Shallow Work*, *Creative Work*.
 - **Plantilla de sesión:** preset de duración de trabajo/descanso, tipo y checklist del ritual previo.
 - **Post-it:** objetivo principal de la sesión + minutos estimados, escrito antes de empezar.
+- **Bandeja:** todas las tareas pendientes. La semana muestra solo las elegidas.
+- **Bloque:** tramo del día con nombre (mañana, gimnasio, una reunión), con o sin hora y con o sin sesiones.
+- **MVP / Max / Nada:** los tres niveles a los que se puede hacer una tarea. MVP y Max se cargan como totales.
+- **Categoría:** clase de trabajo parecido («Guiones de videos»); sirve para predecir.
+- **Wicked:** tarea sin final medible. Se termina por un criterio («estoy satisfecho») y no se predice.
+- **Semana genérica:** semana modelo con bloques y sesiones, sin tareas.
 - **Cierre:** feedback al terminar la sesión. Modo simple (métricas) o modo periodizado (banco de preguntas).
 - **Ajuste pendiente:** lo que el último cierre dejó escrito para el próximo post-it.
 
@@ -107,16 +113,39 @@ Común a ambos modos:
 ### RF10 · Estado exportable
 - Exportar un bloque JSON con todo lo necesario para retomar el cierre periodizado (preguntas activas, IDs usados y último modo por tema, conteos por pregunta, cierres totales, fecha del último cierre, ajuste pendiente y ajustes) e importarlo en otra cuenta o la misma.
 
+### RF11 · Bandeja y priorización
+- Pegar una lista en texto: los renglones sin viñeta son grupos, las viñetas son tareas y las subviñetas, notas. Lo que tiene día y hora se crea como bloque de una sola vez. Las rutinas y obligatorias quedan *fijas* (no se puntúan). Pegar dos veces la misma lista no duplica.
+- Alta, edición, borrado, búsqueda, completar y reabrir tareas sin pasar por una sesión, con carga opcional de los minutos dedicados.
+- Puntuar con cuatro totales (horas y puntos de MVP y de Max) o «Nada».
+- Ordenar por puntos por hora de cada salto (reglas en 6.5), cortar según las horas disponibles y pasar lo elegido a la semana actual o a la próxima.
+
+### RF12 · Bloques y semana genérica
+- CRUD de bloques por día. Un bloque sin sesiones se puede marcar como hecho.
+- Guardar una semana como genérica, copiarla a mano o dejar que se copie sola en la semana actual y la próxima.
+
+### RF13 · Sesiones a medida
+- Al agregar una sesión se elige el tipo, el reloj (cuenta regresiva o cronómetro sin límite), los minutos, la cantidad y, si se quiere, una o varias tareas.
+- El tiempo y el tipo de reloj se cambian antes y durante la sesión. Al terminar, y también ya cerrada, se corrigen los minutos reales.
+- Cargar sesiones del pasado hechas sin el timer; editarlas y borrarlas.
+
+### RF14 · Predicción
+- Por categoría: mediana y rango central de las tareas terminadas, sumando todas sus sesiones y el tiempo cargado a mano (mínimo 3 tareas), y ratio real/estimado.
+- La semana muestra cuánto falta según esa predicción frente a lo agendado, y cuántas tareas quedan sin predecir.
+
 ## 5. Entidades
 
 | Entidad | Campos principales |
 |---|---|
 | `users` | id, nombre, email (único), password_hash, timezone, work_min, break_min, valor_hora, moneda, min_por_distraccion, objetivo_semanal, modo_cierre, ajuste_pendiente, ajuste_entregado, created_at |
 | `task_types` | id, user_id, nombre, color, archivado |
-| `tasks` | id, user_id, type_id, titulo, notas, estimado_min, estado, veces_movida, completada_at |
+| `tasks` | id, user_id, type_id, titulo, notas, estimado_min, estado, veces_movida, completada_at, lista, categoria, fija, wicked, criterio, extra_min, mvp_h, mvp_p, max_h, max_p, nada, semana, nivel |
 | `templates` | id, user_id, nombre, work_min, break_min, type_id, archivada |
 | `template_items` | id, template_id, texto, posicion |
-| `dw_sessions` | id, user_id, fecha (local, `YYYY-MM-DD`), posicion, template_id, task_id (nullable), work_min_plan, break_min_plan, estado, postit_objetivo, postit_estimado_min, started_at, work_ended_at, paused_ms, pause_started_at, break_started_at, break_ended_at, sesion_completada, tarea_completada, resumen, real_min, closed_at |
+| `dw_sessions` | id, user_id, fecha (local, `YYYY-MM-DD`), posicion, template_id, task_id (nullable), block_id, type_id, sin_limite, manual, work_min_plan, break_min_plan, estado, postit_objetivo, postit_estimado_min, started_at, work_ended_at, paused_ms, pause_started_at, break_started_at, break_ended_at, sesion_completada, tarea_completada, resumen, real_min, closed_at |
+| `session_tasks` | session_id, task_id (relación de muchos a muchos; reemplaza a `dw_sessions.task_id`, que queda sin uso) |
+| `day_blocks` | id, user_id, fecha, nombre, inicio (min desde las 00:00), dur_min, hecho, unico |
+| `generic_weeks` | user_id, dias (JSON), auto, updated_at |
+| `generic_weeks_applied` | user_id, monday |
 | `session_checklist` | id, session_id, texto, hecho, posicion |
 | `session_objectives` | id, session_id, texto, logrado |
 | `distractions` | id, session_id, at, minuto, nota, duracion_s |
@@ -134,7 +163,7 @@ Estados de `dw_sessions.estado`: `planificada → trabajando ⇄ pausada → tra
 
 ### 6.1 Planificación
 - R1. No se puede asignar una tarea `completada` o `archivada` a una sesión.
-- R2. No se puede asignar ni mover tareas sobre una sesión `cerrada` u `omitida`, ni quitar una sesión `cerrada`.
+- R2. No se puede asignar ni mover tareas sobre una sesión `omitida`. En una `cerrada` se corrigen las tareas desde su editor. No se borra una sesión en curso; una `cerrada` se borra con su tiempo, previa confirmación.
 - R3. Mover una tarea de una sesión a otra suma 1 a `veces_movida`. Asignarla desde el panel no suma.
 - R4. Máximo 12 sesiones por día (más es un error de carga, no un plan).
 - R5. Una sesión del pasado que nunca se inició puede marcarse `omitida`; no se puede iniciar una sesión de una fecha futura.
@@ -152,9 +181,21 @@ Estados de `dw_sessions.estado`: `planificada → trabajando ⇄ pausada → tra
 - R13. El calibrador por tipo usa solo sesiones cerradas con estimado > 0. Menos de 3 datos: "sin datos suficientes".
 - R14. Costo estimado de distracciones = (suma de duraciones medidas + distracciones sin duración × `min_por_distraccion`) × valor_hora / 60.
 
+- R12b. Una sesión con varias tareas reparte su tiempo en partes iguales. El estimado de una tarea vale como estimado de la sesión solo si la tarea entró entera en una sola sesión.
+- R12c. El tipo elegido en la sesión manda sobre el de la tarea.
+
 ### 6.4 Rachas y constancia
 - R15. **Racha diaria:** días consecutivos (hacia atrás desde hoy) que tuvieron ≥ 1 sesión cerrada. Un día **sin sesiones agendadas** es descanso planificado: no suma ni corta. Un día con sesiones agendadas y ninguna cerrada corta la racha. Hoy, si todavía no terminó, no corta.
 - R16. **Racha semanal:** semanas consecutivas (lunes–domingo) con sesiones cerradas ≥ `objetivo_semanal`. Una semana sin nada agendado es neutra (vacaciones planificadas). La semana en curso suma solo si ya alcanzó el objetivo y no corta mientras no termine.
+
+### 6.5 Priorización
+- Cada tarea genera saltos: *MVP* (sus totales) y *subir a Max* (Max − MVP). Si el Max completo rinde más por hora que el MVP, es un solo salto *Max directo*.
+- Los saltos se ordenan por puntos por hora. Entran mientras alcancen las horas; *subir a Max* solo entra si entró su MVP.
+- Lo que no entra queda en «Nada» esta semana y sigue en la bandeja.
+
+### 6.6 Semana genérica
+- Guarda estructura (bloques y sesiones), sin tareas ni compromisos de una sola vez.
+- Al copiarse no toca días pasados, no repite bloques con el mismo nombre en el día y completa solo las sesiones sueltas que faltan. La copia automática ocurre una vez por semana: lo que se borre después no vuelve.
 
 ## 7. Modo periodizado (cierre avanzado)
 
@@ -202,13 +243,14 @@ Prefijo `/api`. JSON. Errores: `{ error: { code, message, details? } }` con 400 
 | Auth | `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` |
 | Configuración | `GET/PATCH /settings` |
 | Tipos | `GET/POST /types`, `PATCH/DELETE /types/:id` |
-| Tareas | `GET/POST /tasks`, `PATCH/DELETE /tasks/:id` |
+| Tareas | `GET/POST /tasks`, `PATCH/DELETE /tasks/:id`, `POST /tasks/bulk`, `PUT /tasks/plan` |
+| Bloques | `POST /blocks`, `PATCH/DELETE /blocks/:id`, `PUT/PATCH /generic-week`, `POST /generic-week/apply` |
 | Plantillas | `GET/POST /templates`, `PATCH/DELETE /templates/:id` |
-| Planner | `GET /week?start=YYYY-MM-DD`, `POST /sessions`, `PATCH/DELETE /sessions/:id`, `PUT /sessions/:id/task`, `DELETE /sessions/:id/task` |
+| Planner | `GET /week?start=YYYY-MM-DD`, `POST /sessions`, `POST /sessions/manual`, `PATCH/DELETE /sessions/:id`, `PUT /sessions/:id/task` (suma una tarea), `DELETE /sessions/:id/task` (todas), `DELETE /sessions/:id/tasks/:taskId` |
 | Ejecución | `GET /active`, `GET /sessions/:id`, `POST /sessions/:id/{start,pause,resume,end-work,start-break,end-break,skip}`, `PUT /sessions/:id/postit`, `PUT /sessions/:id/checklist/:itemId`, `POST/PATCH/DELETE /sessions/:id/objectives…`, `POST /sessions/:id/distractions`, `PATCH /distractions/:id` |
 | Cierre | `POST /sessions/:id/close` (simple), `POST /closures` (crea o recupera borrador periodizado), `GET /closures/:id`, `PUT /closures/:id/items/:itemId` (respuesta parcial), `POST /closures/:id/confirm` |
 | Métricas y banco | `GET/POST /metrics`, `PATCH /metrics/:id`, `GET /bank`, `PATCH /bank/:id` |
-| Datos | `GET /stats/heatmap`, `GET /stats/streaks`, `GET /stats/week?start=`, `GET /stats/calibration`, `GET /stats/periodized?start=` |
+| Datos | `GET /stats/heatmap`, `GET /stats/streaks`, `GET /stats/week?start=`, `GET /stats/calibration`, `GET /stats/prediction`, `GET /stats/periodized?start=` |
 | Estado | `GET /state/export`, `POST /state/import` |
 | Salud | `GET /health` |
 

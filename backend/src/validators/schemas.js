@@ -3,12 +3,14 @@ import { z } from 'zod';
 const id = z.coerce.number().int().positive();
 const fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha con formato YYYY-MM-DD');
 const minutes = z.number().int().min(1).max(600);
+const realMin = z.number().min(1, 'El tiempo tiene que ser de 1 minuto o más').max(1440, 'Una sesión no puede durar más de 24 horas');
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Color hexadecimal (#RRGGBB)');
 
 export const params = {
   id: z.object({ id }),
   idItem: z.object({ id, itemId: id }),
   idObjective: z.object({ id, objectiveId: id }),
+  idTask: z.object({ id, taskId: id }),
   idQuestion: z.object({ id: z.string().regex(/^(C|A|E|S|SI|O)\d{2}$/) }),
 };
 
@@ -39,21 +41,59 @@ export const types = {
   update: z.object({ nombre: z.string().trim().min(1).max(60), color, archivado: z.boolean() }).partial().strict(),
 };
 
+const horas = z.number().min(0).max(1000).nullable();
+const puntos = z.number().min(0).max(100_000).nullable();
+const taskFields = {
+  titulo: z.string().trim().min(1, 'La tarea necesita un título').max(200),
+  notas: z.string().max(5000).nullable(),
+  type_id: id.nullable(),
+  estimado_min: z.number().int().min(1).max(60_000).nullable(),
+  lista: z.string().trim().max(80).nullable(),
+  categoria: z.string().trim().max(60).nullable(),
+  fija: z.boolean(),
+  wicked: z.boolean(),
+  criterio: z.string().trim().max(500).nullable(),
+  extra_min: z.number().int().min(0).max(60_000),
+  mvp_h: horas,
+  mvp_p: puntos,
+  max_h: horas,
+  max_p: puntos,
+  nada: z.boolean(),
+  semana: fecha.nullable(),
+};
+const taskCreate = z.object(taskFields).partial().required({ titulo: true });
+
 export const tasks = {
   query: z.object({ estado: z.enum(['pendiente', 'completada', 'archivada']).optional() }),
-  create: z.object({
-    titulo: z.string().trim().min(1, 'La tarea necesita un título').max(200),
-    notas: z.string().max(5000).nullish(),
-    type_id: id.nullish(),
-    estimado_min: z.number().int().min(1).max(10000).nullish(),
+  create: taskCreate,
+  update: z.object({ ...taskFields, estado: z.enum(['pendiente', 'completada', 'archivada']) }).partial().strict(),
+  bulk: z.object({
+    tasks: z.array(taskCreate).max(300).default([]),
+    blocks: z.array(z.object({ fecha, nombre: z.string().trim().min(1).max(200), inicio: z.number().int().min(0).max(1439), dur_min: z.number().int().min(5).max(1440).default(60) })).max(60).default([]),
   }),
-  update: z.object({
-    titulo: z.string().trim().min(1).max(200),
-    notas: z.string().max(5000).nullable(),
-    type_id: id.nullable(),
-    estimado_min: z.number().int().min(1).max(10000).nullable(),
-    estado: z.enum(['pendiente', 'completada', 'archivada']),
-  }).partial().strict(),
+  plan: z.object({
+    semana: fecha,
+    tasks: z.array(z.object({ id, nivel: z.enum(['mvp', 'max']).nullable(), estimado_min: z.number().int().min(1).max(60_000).nullish() })).max(500),
+  }),
+};
+
+const block = {
+  fecha,
+  nombre: z.string().trim().min(1, 'El bloque necesita un nombre').max(80),
+  inicio: z.number().int().min(0).max(1439).nullable(),
+  dur_min: z.number().int().min(5).max(1440).nullable(),
+  hecho: z.boolean(),
+  unico: z.boolean(),
+};
+export const blocks = {
+  create: z.object({
+    fecha: block.fecha, nombre: block.nombre, inicio: block.inicio.optional(), dur_min: block.dur_min.optional(),
+    sesiones: z.number().int().min(0).max(12).default(0), template_id: id.nullish(), type_id: id.nullish(), sin_limite: z.boolean().default(false),
+    unico: z.boolean().default(false),
+  }),
+  update: z.object(block).partial().strict(),
+  generic: z.object({ monday: fecha }),
+  genericAuto: z.object({ auto: z.boolean() }),
 };
 
 export const templates = {
@@ -85,8 +125,17 @@ export const metrics = {
 
 export const sessions = {
   week: z.object({ start: fecha.optional() }),
-  create: z.object({ fecha, template_id: id.nullish(), cantidad: z.number().int().min(1).max(12).default(1) }),
-  update: z.object({ fecha, template_id: id.nullable(), work_min_plan: minutes, break_min_plan: z.number().int().min(0).max(120) }).partial().strict(),
+  create: z.object({ fecha, template_id: id.nullish(), cantidad: z.number().int().min(1).max(12).default(1), block_id: id.nullish(), task_id: id.nullish(), type_id: id.nullish(), sin_limite: z.boolean().default(false),
+    work_min_plan: minutes.optional(), break_min_plan: z.number().int().min(0).max(120).optional() }),
+  update: z.object({
+    fecha, template_id: id.nullable(), work_min_plan: minutes, break_min_plan: z.number().int().min(0).max(120),
+    block_id: id.nullable(), type_id: id.nullable(), sin_limite: z.boolean(),
+    real_min: realMin, resumen: z.string().max(5000).nullable(), sesion_completada: z.boolean(),
+  }).partial().strict(),
+  manual: z.object({
+    fecha, real_min: realMin, task_ids: z.array(id).max(20).default([]), block_id: id.nullish(), type_id: id.nullish(),
+    inicio: z.number().int().min(0).max(1439).nullish(), resumen: z.string().max(5000).nullish(), sesion_completada: z.boolean().default(true),
+  }),
   assign: z.object({ task_id: id, from_session_id: id.nullish() }),
   postit: z.object({
     objetivo: z.string().trim().max(1000).nullish(),
@@ -102,6 +151,7 @@ export const sessions = {
 const commonClose = {
   sesion_completada: z.boolean({ required_error: 'Indicá si completaste la sesión' }),
   tarea_completada: z.enum(['si', 'no', 'parcial']).nullish(),
+  tareas: z.array(z.object({ id, estado: z.enum(['si', 'no', 'parcial']) })).max(20).optional(),
   resumen: z.string().max(5000).nullish(),
   objetivos: z.array(z.object({ id, logrado: z.boolean() })).default([]),
   metricas: z.array(z.object({ metric_id: id, valor: z.union([z.string().max(500), z.number(), z.boolean()]).nullable() })).default([]),

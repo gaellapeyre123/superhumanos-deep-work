@@ -4,27 +4,34 @@ import { addDays, daysBetween, isValidDate, localDate, mondayOf } from '../lib/d
 import { usersRepo } from '../repositories/users.repo.js';
 import { sessionsRepo } from '../repositories/sessions.repo.js';
 import { metricsRepo, tasksRepo, templatesRepo, typesRepo } from '../repositories/catalog.repo.js';
+import { withProgress } from './catalog.service.js';
 
 const round1 = (n) => Math.round(n * 10) / 10;
 const round2 = (n) => Math.round(n * 100) / 100;
 export const RATIO_RANGE = [0.8, 1.25];
 
 async function loadContext(db, userId) {
-  const [sessions, tasks, templates, types] = await Promise.all([
+  const [sessions, rawTasks, templates, types] = await Promise.all([
     sessionsRepo.listAll(db, userId),
     tasksRepo.list(db, userId),
     templatesRepo.list(db, userId, { includeArchived: true }),
     typesRepo.list(db, userId),
   ]);
+  // Cuántas sesiones usó cada tarea: su estimado vale para una sesión solo si entró entera en ella.
+  const n = {};
+  for (const s of sessions) if (s.estado !== 'omitida') for (const t of s.task_ids) n[t] = (n[t] || 0) + 1;
+  const tasks = rawTasks.map((t) => ({ ...t, sesiones: n[t.id] || 0 }));
   const taskById = Object.fromEntries(tasks.map((t) => [t.id, t]));
   const tplById = Object.fromEntries(templates.map((t) => [t.id, t]));
   const typeById = Object.fromEntries(types.map((t) => [t.id, t]));
-  const typeOf = (s) => taskById[s.task_id]?.type_id ?? tplById[s.template_id]?.type_id ?? null;
+  const typeOf = (s) => s.type_id ?? taskById[s.task_id]?.type_id ?? tplById[s.template_id]?.type_id ?? null;
   return { sessions, tasks, taskById, typeById, typeOf };
 }
 
 function estimateOf(s, taskById) {
-  return s.postit_estimado_min || taskById[s.task_id]?.estimado_min || null;
+  const t = taskById[s.task_id];
+  const whole = s.task_ids.length === 1 && t?.sesiones === 1 && !t.wicked;
+  return s.postit_estimado_min || (whole ? t.estimado_min : null) || null;
 }
 
 // ── Calibrador ───────────────────────────────────────────────
@@ -60,6 +67,48 @@ export async function calibrationFor(db, userId, typeId) {
   const c = await calibration(db, userId);
   const t = c.por_tipo.find((x) => x.type_id === typeId);
   return { tipo: t ?? null, general: c.general, rango: RATIO_RANGE };
+}
+
+// ── Predicción por categoría ─────────────────────────────────
+export const MIN_PREDICCION = 3;
+const quantile = (sorted, q) => {
+  const i = (sorted.length - 1) * q;
+  const lo = Math.floor(i);
+  return sorted[lo] + (sorted[Math.min(lo + 1, sorted.length - 1)] - sorted[lo]) * (i - lo);
+};
+
+/**
+ * Cuánto llevaron de verdad las tareas terminadas: mediana, rango (la mitad del medio desde 4 datos;
+ * antes, mínimo y máximo) y ratio real / estimado. Las wicked no entran: su final no es medible.
+ */
+function resumir(list) {
+  const mins = list.map((t) => t.hecho_min).sort((a, b) => a - b);
+  const ratios = list.filter((t) => t.estimado_min).map((t) => t.hecho_min / t.estimado_min).sort((a, b) => a - b);
+  const enough = mins.length >= MIN_PREDICCION;
+  const wide = mins.length >= 4;
+  return {
+    n: mins.length,
+    mediana: enough ? Math.round(quantile(mins, 0.5)) : null,
+    desde: enough ? Math.round(quantile(mins, wide ? 0.25 : 0)) : null,
+    hasta: enough ? Math.round(quantile(mins, wide ? 0.75 : 1)) : null,
+    ratio: ratios.length >= MIN_PREDICCION ? round2(quantile(ratios, 0.5)) : null,
+  };
+}
+
+export async function prediccion(db, userId) {
+  const done = (await withProgress(db, userId, await tasksRepo.list(db, userId, { estado: 'completada' })))
+    .filter((t) => !t.wicked && t.hecho_min > 0);
+  const groups = new Map();
+  for (const t of done.filter((x) => x.categoria)) {
+    const k = t.categoria.toLowerCase();
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(t);
+  }
+  return {
+    minimo: MIN_PREDICCION,
+    general: resumir(done),
+    categorias: [...groups.values()].map((l) => ({ categoria: l[0].categoria, ...resumir(l) })).sort((a, b) => b.n - a.n),
+  };
 }
 
 // ── Mapa de constancia ───────────────────────────────────────
@@ -207,9 +256,12 @@ export async function weekSummary(db, userId, start) {
 
   const porTipo = new Map();
   for (const s of worked) {
-    const typeId = typeOf(s);
-    const name = typeId ? typeById[typeId]?.nombre ?? 'Sin tipo' : 'Sin tipo';
-    porTipo.set(name, (porTipo.get(name) || 0) + s.real_min);
+    // Con varias tareas, el tiempo se reparte en partes iguales entre sus tipos.
+    const typeIds = s.task_ids.length > 1 && !s.type_id ? s.task_ids.map((t) => taskById[t]?.type_id ?? null) : [typeOf(s)];
+    for (const typeId of typeIds) {
+      const name = typeId ? typeById[typeId]?.nombre ?? 'Sin tipo' : 'Sin tipo';
+      porTipo.set(name, (porTipo.get(name) || 0) + s.real_min / typeIds.length);
+    }
   }
 
   const tareasCompletadas = tasks.filter((t) => t.completada_at && (() => {

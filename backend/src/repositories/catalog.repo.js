@@ -5,6 +5,9 @@ const toType = (r) => r && { id: r.id, nombre: r.nombre, color: r.color, archiva
 const toTask = (r) => r && {
   id: r.id, type_id: r.type_id, titulo: r.titulo, notas: r.notas, estimado_min: r.estimado_min,
   estado: r.estado, veces_movida: r.veces_movida, completada_at: num(r.completada_at), created_at: num(r.created_at),
+  lista: r.lista, categoria: r.categoria, fija: bool(r.fija), wicked: bool(r.wicked), criterio: r.criterio, extra_min: r.extra_min || 0,
+  mvp_h: num(r.mvp_h), mvp_p: num(r.mvp_p), max_h: num(r.max_h), max_p: num(r.max_p), nada: bool(r.nada),
+  semana: r.semana, nivel: r.nivel,
 };
 const toMetric = (r) => r && {
   id: r.id, nombre: r.nombre, tipo: r.tipo, clave: r.clave, activa: bool(r.activa), posicion: r.posicion,
@@ -20,7 +23,8 @@ export const typesRepo = {
   usage: async (db, userId, id) => {
     const a = await db('tasks').where({ user_id: userId, type_id: id }).count({ n: '*' }).first();
     const b = await db('templates').where({ user_id: userId, type_id: id }).count({ n: '*' }).first();
-    return Number(a.n) + Number(b.n);
+    const c = await db('dw_sessions').where({ user_id: userId, type_id: id }).count({ n: '*' }).first();
+    return Number(a.n) + Number(b.n) + Number(c.n);
   },
 };
 

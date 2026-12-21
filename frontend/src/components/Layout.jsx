@@ -48,7 +48,7 @@ function ActiveBanner() {
   if (!active || location.pathname === `/sesion/${active.id}`) return null;
   return (
     <Link to={`/sesion/${active.id}`} className="active-banner">
-      <span className="pulse" /> {ESTADOS[active.estado]}: {active.task?.titulo || 'sesión sin tarea'} <span className="arrow">→ volver al timer</span>
+      <span className="pulse" /> {ESTADOS[active.estado]}: {active.tasks?.map((t) => t.titulo).join(' + ') || active.task?.titulo || 'sesión sin tarea'} <span className="arrow">→ volver al timer</span>
     </Link>
   );
 }
@@ -71,6 +71,7 @@ export default function Layout({ children }) {
           <span /><span />
         </button>
         <nav className={open ? 'nav open' : 'nav'}>
+          <NavLink to="/bandeja">Bandeja</NavLink>
           <NavLink to="/" end>Semana</NavLink>
           <NavLink to="/datos">Datos</NavLink>
           <NavLink to="/ajustes">Ajustes</NavLink>

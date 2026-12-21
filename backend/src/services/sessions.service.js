@@ -1,11 +1,13 @@
 // Planificador semanal y ejecución de sesiones (spec RF6, RF7, reglas R1–R10).
 import { clock } from '../lib/clock.js';
-import { addDays, isValidDate, localDate, mondayOf, weekDays } from '../lib/dates.js';
+import { addDays, isValidDate, localDate, mondayOf, weekDays, zonedInstant } from '../lib/dates.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { usersRepo } from '../repositories/users.repo.js';
-import { metricsRepo, tasksRepo, templatesRepo } from '../repositories/catalog.repo.js';
+import { metricsRepo, tasksRepo, templatesRepo, typesRepo } from '../repositories/catalog.repo.js';
 import { ACTIVE_STATES, sessionsRepo } from '../repositories/sessions.repo.js';
 import { closuresRepo } from '../repositories/bank.repo.js';
+import { blocksRepo, genericRepo } from '../repositories/blocks.repo.js';
+import { withProgress } from './catalog.service.js';
 import { calibrationFor } from './stats.service.js';
 
 export const MAX_SESSIONS_PER_DAY = 12;
@@ -14,6 +16,7 @@ const CLOSABLE = ['trabajo_terminado', 'descansando', 'descanso_terminado'];
 
 /** Minutos de trabajo efectivos hasta `at` (o hasta el fin del trabajo). */
 export function workedMinutes(s, at = clock.now()) {
+  if (s.real_min != null) return s.real_min; // puede estar corregido a mano
   if (!s.started_at) return 0;
   const end = s.work_ended_at ?? (s.estado === 'pausada' ? s.pause_started_at : at);
   return Math.max(0, (end - s.started_at - (s.paused_ms || 0)) / 60000);
@@ -27,18 +30,38 @@ async function getOwned(db, userId, id) {
   return s;
 }
 
+async function assertBlock(db, userId, blockId, fecha) {
+  if (!blockId) return;
+  const b = await blocksRepo.get(db, userId, blockId);
+  if (!b) throw badRequest('El bloque indicado no existe.');
+  if (b.fecha !== fecha) throw badRequest('El bloque es de otro día.');
+}
+
+async function assertType(db, userId, typeId) {
+  if (typeId && !(await typesRepo.get(db, userId, typeId))) throw badRequest('El tipo indicado no existe.');
+}
+
 // ── Planificador ─────────────────────────────────────────────
 export async function getWeek(db, userId, start) {
   const user = await usersRepo.findById(db, userId);
   const today = localDate(clock.now(), user.timezone);
   const monday = mondayOf(start && isValidDate(start) ? start : today);
   const days = weekDays(monday);
-  const [sessions, tasks] = await Promise.all([
+  const [sessions, tasks, blocks, generic, applied] = await Promise.all([
     sessionsRepo.listRange(db, userId, days[0], days[6]),
     tasksRepo.list(db, userId),
+    blocksRepo.listRange(db, userId, days[0], days[6]),
+    genericRepo.get(db, userId),
+    genericRepo.applied(db, userId, monday),
   ]);
   const taskById = Object.fromEntries(tasks.map((t) => [t.id, t]));
-  const enriched = sessions.map((s) => ({ ...s, task: s.task_id ? taskById[s.task_id] ?? null : null }));
+  const enriched = sessions.map((s) => {
+    const own = s.task_ids.map((id) => taskById[id]).filter(Boolean);
+    return { ...s, tasks: own, task: own[0] ?? null };
+  });
+  // La semana genérica se copia sola en la semana actual y la próxima, una única vez.
+  const current = mondayOf(today);
+  const pendiente = Boolean(generic?.auto) && !applied && [current, addDays(current, 7)].includes(monday);
   const counts = {
     agendadas: enriched.filter((s) => s.estado !== 'omitida').length,
     con_tarea: enriched.filter((s) => s.task_id && s.estado !== 'omitida').length,
@@ -48,13 +71,21 @@ export async function getWeek(db, userId, start) {
   return {
     monday,
     today,
-    days: days.map((fecha) => ({ fecha, sessions: enriched.filter((s) => s.fecha === fecha) })),
+    days: days.map((fecha) => ({
+      fecha, blocks: blocks.filter((b) => b.fecha === fecha), sessions: enriched.filter((s) => s.fecha === fecha),
+    })),
     counts,
+    generica: { existe: Boolean(generic), auto: Boolean(generic?.auto), pendiente },
   };
 }
 
-export async function createSessions(db, userId, { fecha, template_id, cantidad = 1 }) {
+export async function createSessions(db, userId, {
+  fecha, template_id, cantidad = 1, block_id = null, task_id = null, type_id = null, sin_limite = false,
+  work_min_plan, break_min_plan,
+}) {
   if (!isValidDate(fecha)) throw badRequest('Fecha inválida.');
+  await assertBlock(db, userId, block_id, fecha);
+  await assertType(db, userId, type_id);
   const user = await usersRepo.findById(db, userId);
   let workMin = user.work_min;
   let breakMin = user.break_min;
@@ -76,64 +107,127 @@ export async function createSessions(db, userId, { fecha, template_id, cantidad 
     for (let i = 0; i < cantidad; i += 1) {
       pos += 1;
       const id = await sessionsRepo.create(trx, userId, {
-        fecha, posicion: pos, template_id: template_id || null, work_min_plan: workMin, break_min_plan: breakMin, estado: 'planificada',
+        fecha, posicion: pos, template_id: template_id || null, work_min_plan: work_min_plan ?? workMin, break_min_plan: break_min_plan ?? breakMin, estado: 'planificada',
+        block_id, type_id, sin_limite,
       });
       await sessionsRepo.addChecklist(trx, id, items);
       created.push(id);
     }
     return created;
   });
+  if (task_id) await assignTask(db, userId, ids[0], { task_id });
   return Promise.all(ids.map((id) => sessionsRepo.get(db, userId, id)));
 }
 
-export async function updatePlannedSession(db, userId, id, patch) {
+const EN_CURSO = ['trabajando', 'pausada'];
+const PLAN = ['work_min_plan', 'break_min_plan', 'sin_limite', 'block_id', 'type_id'];
+
+/** Qué se puede editar según el momento de la sesión. */
+function editable(estado) {
+  if (estado === 'planificada') return [...PLAN, 'fecha', 'template_id'];
+  if (estado === 'cerrada') return ['block_id', 'type_id', 'fecha', 'real_min', 'resumen', 'sesion_completada'];
+  if (estado === 'omitida') return [];
+  return EN_CURSO.includes(estado) ? PLAN : [...PLAN, 'real_min'];
+}
+
+export async function updateSession(db, userId, id, patch) {
   const s = await getOwned(db, userId, id);
-  if (s.estado !== 'planificada') throw conflict('Solo se puede editar una sesión que todavía no empezó.');
-  if (patch.fecha && !isValidDate(patch.fecha)) throw badRequest('Fecha inválida.');
+  const allowed = editable(s.estado);
+  if (Object.keys(patch).some((k) => !allowed.includes(k))) {
+    throw conflict('Ese dato no se puede cambiar en el estado actual de la sesión.', 'NOT_EDITABLE');
+  }
+  const next = { ...patch };
+  if (next.real_min != null) next.real_min = round1(next.real_min);
   if (patch.fecha && patch.fecha !== s.fecha) {
+    if (!isValidDate(patch.fecha)) throw badRequest('Fecha inválida.');
+    const user = await usersRepo.findById(db, userId);
+    if (s.estado === 'cerrada' && patch.fecha > localDate(clock.now(), user.timezone)) {
+      throw badRequest('Una sesión hecha no puede quedar en un día futuro.');
+    }
     if ((await sessionsRepo.countOnDate(db, userId, patch.fecha)) >= MAX_SESSIONS_PER_DAY) {
       throw conflict(`Máximo ${MAX_SESSIONS_PER_DAY} sesiones por día.`, 'MAX_PER_DAY');
     }
-    patch.posicion = (await sessionsRepo.maxPosition(db, userId, patch.fecha)) + 1;
+    next.posicion = (await sessionsRepo.maxPosition(db, userId, patch.fecha)) + 1;
+    if (patch.block_id === undefined) next.block_id = null; // el bloque era del otro día
   }
-  await sessionsRepo.update(db, userId, id, patch);
+  await assertBlock(db, userId, next.block_id, next.fecha || s.fecha);
+  await assertType(db, userId, next.type_id);
+  if (Object.keys(next).length) await sessionsRepo.update(db, userId, id, next);
+  return sessionsRepo.get(db, userId, id);
+}
+
+/** Registra una sesión ya hecha, sin haber usado el timer. */
+export async function createManual(db, userId, { fecha, real_min, task_ids = [], block_id, type_id, inicio, resumen, sesion_completada = true }) {
+  if (!isValidDate(fecha)) throw badRequest('Fecha inválida.');
+  const user = await usersRepo.findById(db, userId);
+  const now = clock.now();
+  if (fecha > localDate(now, user.timezone)) throw badRequest('Solo se pueden cargar sesiones de hoy o de días pasados.');
+  await assertBlock(db, userId, block_id, fecha);
+  await assertType(db, userId, type_id);
+  if ((await sessionsRepo.countOnDate(db, userId, fecha)) >= MAX_SESSIONS_PER_DAY) {
+    throw conflict(`Máximo ${MAX_SESSIONS_PER_DAY} sesiones por día.`, 'MAX_PER_DAY');
+  }
+  for (const t of task_ids) if (!(await tasksRepo.get(db, userId, t))) throw notFound('Tarea');
+  const start = inicio == null ? null : zonedInstant(fecha, inicio, user.timezone);
+  const id = await db.transaction(async (trx) => {
+    const sid = await sessionsRepo.create(trx, userId, {
+      fecha,
+      posicion: (await sessionsRepo.maxPosition(trx, userId, fecha)) + 1,
+      block_id: block_id || null,
+      type_id: type_id || null,
+      manual: true,
+      work_min_plan: Math.min(600, Math.max(1, Math.round(real_min))),
+      break_min_plan: 0,
+      estado: 'cerrada',
+      real_min: round1(real_min),
+      started_at: start,
+      work_ended_at: start == null ? null : Math.round(start + real_min * 60000),
+      sesion_completada,
+      resumen: resumen || null,
+      closed_at: now,
+    });
+    for (const t of task_ids) await sessionsRepo.addTask(trx, sid, t);
+    return sid;
+  });
   return sessionsRepo.get(db, userId, id);
 }
 
 export async function deleteSession(db, userId, id) {
   const s = await getOwned(db, userId, id);
-  if (s.estado !== 'planificada' && s.estado !== 'omitida') {
-    throw conflict('No se puede quitar una sesión que ya empezó o está cerrada.');
+  if (!['planificada', 'omitida', 'cerrada'].includes(s.estado)) {
+    throw conflict('Primero terminá y cerrá la sesión en curso; después la podés borrar.');
   }
   await sessionsRepo.remove(db, userId, id);
 }
 
-/** R1–R3: asignar o mover una tarea a una sesión. */
+/** R1–R3: suma una tarea a una sesión (o la mueve desde otra). Una sesión puede tener varias. */
 export async function assignTask(db, userId, sessionId, { task_id, from_session_id }) {
   const s = await getOwned(db, userId, sessionId);
-  if (LOCKED.includes(s.estado)) throw conflict('No se puede asignar una tarea a una sesión cerrada u omitida.', 'SESSION_LOCKED');
+  if (s.estado === 'omitida') throw conflict('No se puede asignar una tarea a una sesión omitida.', 'SESSION_LOCKED');
   const task = await tasksRepo.get(db, userId, task_id);
   if (!task) throw notFound('Tarea');
-  if (task.estado !== 'pendiente') throw conflict('Solo se pueden asignar tareas pendientes.', 'TASK_NOT_PENDING');
+  // A una sesión ya hecha se le puede corregir la tarea, aunque la tarea esté completada.
+  if (task.estado !== 'pendiente' && s.estado !== 'cerrada') throw conflict('Solo se pueden asignar tareas pendientes.', 'TASK_NOT_PENDING');
   await db.transaction(async (trx) => {
     if (from_session_id && from_session_id !== sessionId) {
       const from = await sessionsRepo.get(trx, userId, from_session_id);
       if (!from) throw notFound('Sesión de origen');
       if (LOCKED.includes(from.estado)) throw conflict('La sesión de origen ya está cerrada.', 'SESSION_LOCKED');
-      if (from.task_id === task_id) {
-        await sessionsRepo.update(trx, userId, from_session_id, { task_id: null });
+      if (from.task_ids.includes(task_id)) {
+        await sessionsRepo.removeTask(trx, from_session_id, task_id);
         await tasksRepo.incrementMoved(trx, userId, task_id);
       }
     }
-    await sessionsRepo.update(trx, userId, sessionId, { task_id });
+    await sessionsRepo.addTask(trx, sessionId, task_id);
   });
   return sessionsRepo.get(db, userId, sessionId);
 }
 
-export async function unassignTask(db, userId, sessionId) {
+/** Quita una tarea de la sesión, o todas si no se indica cuál. */
+export async function unassignTask(db, userId, sessionId, taskId) {
   const s = await getOwned(db, userId, sessionId);
-  if (LOCKED.includes(s.estado)) throw conflict('La sesión ya está cerrada.', 'SESSION_LOCKED');
-  await sessionsRepo.update(db, userId, sessionId, { task_id: null });
+  if (s.estado === 'omitida') throw conflict('La sesión está omitida.', 'SESSION_LOCKED');
+  await sessionsRepo.removeTask(db, sessionId, taskId);
   return sessionsRepo.get(db, userId, sessionId);
 }
 
@@ -141,28 +235,31 @@ export async function unassignTask(db, userId, sessionId) {
 export async function getActive(db, userId) {
   const s = await sessionsRepo.findActive(db, userId);
   if (!s) return { session: null };
-  const task = s.task_id ? await tasksRepo.get(db, userId, s.task_id) : null;
-  return { session: { ...s, task } };
+  const tasks = await Promise.all(s.task_ids.map((t) => tasksRepo.get(db, userId, t)));
+  return { session: { ...s, tasks, task: tasks[0] ?? null } };
 }
 
 // ── Detalle de ejecución ─────────────────────────────────────
 export async function getSessionDetail(db, userId, id) {
   const s = await getOwned(db, userId, id);
   const user = await usersRepo.findById(db, userId);
-  const [checklist, objectives, distractions, metricValues, metrics, task, template, closure] = await Promise.all([
+  const [checklist, objectives, distractions, metricValues, metrics, tasks, template, closure] = await Promise.all([
     sessionsRepo.checklist(db, id),
     sessionsRepo.objectives(db, id),
     sessionsRepo.distractions(db, id),
     sessionsRepo.metricValues(db, id),
     metricsRepo.list(db, userId),
-    s.task_id ? tasksRepo.get(db, userId, s.task_id) : null,
+    Promise.all(s.task_ids.map((t) => tasksRepo.get(db, userId, t))).then((list) => withProgress(db, userId, list)),
     s.template_id ? templatesRepo.get(db, userId, s.template_id) : null,
     closuresRepo.findBySession(db, userId, id),
   ]);
-  const typeId = task?.type_id ?? template?.type_id ?? null;
+  const task = tasks[0] ?? null;
+  const typeId = s.type_id ?? task?.type_id ?? template?.type_id ?? null;
   return {
     session: s,
     task,
+    tasks,
+    type_id: typeId,
     template: template && { id: template.id, nombre: template.nombre, type_id: template.type_id },
     checklist,
     objectives,
@@ -302,19 +399,26 @@ export function assertClosable(s) {
 /** Aplica los campos comunes del cierre dentro de una transacción. */
 export async function applyCommonClose(trx, userId, s, data) {
   const now = clock.now();
+  // Con varias tareas, cada una trae su resultado; con una sola alcanza `tarea_completada`.
+  let porTarea = {};
+  if (data.tareas?.length) porTarea = Object.fromEntries(data.tareas.map((t) => [t.id, t.estado]));
+  else if (s.task_ids.length === 1) porTarea = { [s.task_ids[0]]: data.tarea_completada };
+  const results = s.task_ids.map((t) => porTarea[t]).filter(Boolean);
+  let general = null;
+  if (results.length) general = results.every((r) => r === results[0]) ? results[0] : 'parcial';
   const patch = {
     estado: 'cerrada',
     closed_at: now,
     sesion_completada: data.sesion_completada,
-    tarea_completada: data.tarea_completada ?? null,
+    tarea_completada: general,
     resumen: data.resumen ?? null,
   };
   if (s.estado === 'descansando') patch.break_ended_at = now;
   await sessionsRepo.update(trx, userId, s.id, patch);
   for (const o of data.objetivos || []) await sessionsRepo.updateObjective(trx, s.id, o.id, { logrado: o.logrado });
   for (const m of data.metricas || []) await sessionsRepo.setMetricValue(trx, s.id, m.metric_id, m.valor);
-  if (data.tarea_completada === 'si' && s.task_id) {
-    await tasksRepo.update(trx, userId, s.task_id, { estado: 'completada', completada_at: now });
+  for (const id of s.task_ids.filter((t) => porTarea[t] === 'si')) {
+    await tasksRepo.update(trx, userId, id, { estado: 'completada', completada_at: now });
   }
   if (data.ajuste && data.ajuste.trim()) {
     await usersRepo.update(trx, userId, { ajuste_pendiente: data.ajuste.trim(), ajuste_entregado: false });
@@ -331,8 +435,12 @@ export async function closeSimple(db, userId, id, data) {
   return getSessionDetail(db, userId, id);
 }
 
+/** El estimado de la tarea sirve como estimado de la sesión solo si la tarea entró entera en esa sesión. */
+export const taskEstimate = (s, task) =>
+  (s.task_ids.length === 1 && task?.sesiones === 1 && !task.wicked ? task.estimado_min : null);
+
 export function sessionRatio(s, task) {
-  const est = s.postit_estimado_min || task?.estimado_min;
+  const est = s.postit_estimado_min || taskEstimate(s, task);
   if (!est || s.real_min == null) return null;
   return Math.round((s.real_min / est) * 100) / 100;
 }

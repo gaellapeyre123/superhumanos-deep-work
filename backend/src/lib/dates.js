@@ -41,3 +41,10 @@ export function weekDays(mondayStr) {
 export function daysBetween(a, b) {
   return Math.round((new Date(`${b}T00:00:00Z`) - new Date(`${a}T00:00:00Z`)) / 86400000);
 }
+
+/** Instante (ms) de una hora local (minutos desde las 00:00) en la zona dada. */
+export function zonedInstant(dateStr, minutes, tz = DEFAULT_TZ) {
+  const utc = Date.parse(`${dateStr}T00:00:00Z`) + minutes * 60000;
+  const asLocal = Date.parse(`${new Date(utc).toLocaleString('en-US', { timeZone: tz })} UTC`);
+  return utc - (asLocal - utc);
+}
