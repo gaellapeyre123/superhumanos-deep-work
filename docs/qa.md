@@ -133,6 +133,13 @@ Ejecutadas el 2026-11-15 contra https://deepwork.gaellapeyre.com (frontend) y ht
 | P07 | Responsive: planificador en pantalla angosta (menú hamburguesa, contadores 2×2) | ✅ |
 | P08 | Migración a MySQL de Hostinger: la API arranca con `DB: mysql`, crea las tablas y el usuario demo; login, semana, rachas, resumen semanal, mapa, calibrador, ciclo completo de sesión, cierre simple, cierre periodizado (6 temas) y exportación de estado | ✅ mismos resultados que con SQLite |
 
+Versión del 2026-12-21, contra producción con MySQL:
+
+| # | Prueba | Resultado |
+|---|---|---|
+| P09 | Migración 002: 176 sesiones y 92 tareas intactas; los 155 vínculos sesión–tarea pasan a la tabla nueva | ✅ |
+| P10 | Ciclo completo desde el origen del frontend con la cuenta demo: importar lista, puntuar, plan, bloque con sesiones, cronómetro con dos tareas, cambio de reloj en curso, minutos corregidos, cierre, sesión pasada, semana genérica y borrado | ✅ |
+
 ### Incidentes de despliegue resueltos
 
 | # | Incidente | Causa | Solución |
