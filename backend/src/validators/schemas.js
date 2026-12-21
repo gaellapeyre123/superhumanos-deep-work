@@ -59,6 +59,7 @@ const taskFields = {
   max_h: horas,
   max_p: puntos,
   nada: z.boolean(),
+  decision: z.enum(['mvp', 'max']).nullable(),
   semana: fecha.nullable(),
 };
 const taskCreate = z.object(taskFields).partial().required({ titulo: true });

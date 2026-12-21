@@ -116,7 +116,7 @@ Común a ambos modos:
 ### RF11 · Bandeja y priorización
 - Pegar una lista en texto: los renglones sin viñeta son grupos, las viñetas son tareas y las subviñetas, notas. Lo que tiene día y hora se crea como bloque de una sola vez. Las rutinas y obligatorias quedan *fijas* (no se puntúan). Pegar dos veces la misma lista no duplica.
 - Alta, edición, borrado, búsqueda, completar y reabrir tareas sin pasar por una sesión, con carga opcional de los minutos dedicados.
-- Puntuar con cuatro totales (horas y puntos de MVP y de Max) o «Nada».
+- Decidir rápido (MVP, Max o Nada, con las horas del nivel elegido si se quieren descontar) o puntuar con cuatro totales (horas y puntos de MVP y de Max) las decisiones difíciles.
 - Ordenar por puntos por hora de cada salto (reglas en 6.5), cortar según las horas disponibles y pasar lo elegido a la semana actual o a la próxima.
 
 ### RF12 · Bloques y semana genérica
@@ -138,7 +138,7 @@ Común a ambos modos:
 |---|---|
 | `users` | id, nombre, email (único), password_hash, timezone, work_min, break_min, valor_hora, moneda, min_por_distraccion, objetivo_semanal, modo_cierre, ajuste_pendiente, ajuste_entregado, created_at |
 | `task_types` | id, user_id, nombre, color, archivado |
-| `tasks` | id, user_id, type_id, titulo, notas, estimado_min, estado, veces_movida, completada_at, lista, categoria, fija, wicked, criterio, extra_min, mvp_h, mvp_p, max_h, max_p, nada, semana, nivel |
+| `tasks` | id, user_id, type_id, titulo, notas, estimado_min, estado, veces_movida, completada_at, lista, categoria, fija, wicked, criterio, extra_min, mvp_h, mvp_p, max_h, max_p, nada, decision (`mvp`/`max`/null), semana, nivel |
 | `templates` | id, user_id, nombre, work_min, break_min, type_id, archivada |
 | `template_items` | id, template_id, texto, posicion |
 | `dw_sessions` | id, user_id, fecha (local, `YYYY-MM-DD`), posicion, template_id, task_id (nullable), block_id, type_id, sin_limite, manual, work_min_plan, break_min_plan, estado, postit_objetivo, postit_estimado_min, started_at, work_ended_at, paused_ms, pause_started_at, break_started_at, break_ended_at, sesion_completada, tarea_completada, resumen, real_min, closed_at |
@@ -189,7 +189,8 @@ Estados de `dw_sessions.estado`: `planificada → trabajando ⇄ pausada → tra
 - R16. **Racha semanal:** semanas consecutivas (lunes–domingo) con sesiones cerradas ≥ `objetivo_semanal`. Una semana sin nada agendado es neutra (vacaciones planificadas). La semana en curso suma solo si ya alcanzó el objetivo y no corta mientras no termine.
 
 ### 6.5 Priorización
-- Cada tarea genera saltos: *MVP* (sus totales) y *subir a Max* (Max − MVP). Si el Max completo rinde más por hora que el MVP, es un solo salto *Max directo*.
+- Las tareas decididas a mano entran primero con sus horas (sin horas, entran sin descontar). Si ya superan las horas disponibles, se avisa y no entra nada puntuado.
+- Cada tarea puntuada genera saltos: *MVP* (sus totales) y *subir a Max* (Max − MVP). Si el Max completo rinde más por hora que el MVP, es un solo salto *Max directo*.
 - Los saltos se ordenan por puntos por hora. Entran mientras alcancen las horas; *subir a Max* solo entra si entró su MVP.
 - Lo que no entra queda en «Nada» esta semana y sigue en la bandeja.
 

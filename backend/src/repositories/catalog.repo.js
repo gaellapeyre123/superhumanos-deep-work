@@ -6,7 +6,7 @@ const toTask = (r) => r && {
   id: r.id, type_id: r.type_id, titulo: r.titulo, notas: r.notas, estimado_min: r.estimado_min,
   estado: r.estado, veces_movida: r.veces_movida, completada_at: num(r.completada_at), created_at: num(r.created_at),
   lista: r.lista, categoria: r.categoria, fija: bool(r.fija), wicked: bool(r.wicked), criterio: r.criterio, extra_min: r.extra_min || 0,
-  mvp_h: num(r.mvp_h), mvp_p: num(r.mvp_p), max_h: num(r.max_h), max_p: num(r.max_p), nada: bool(r.nada),
+  mvp_h: num(r.mvp_h), mvp_p: num(r.mvp_p), max_h: num(r.max_h), max_p: num(r.max_p), nada: bool(r.nada), decision: r.decision || null,
   semana: r.semana, nivel: r.nivel,
 };
 const toMetric = (r) => r && {

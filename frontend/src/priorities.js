@@ -83,17 +83,34 @@ export function pasos(item) {
   return { pasos: [mk('mvp', mp, mh), mk('subir', dp, dh)] };
 }
 
-/** Ordena todos los pasos por puntos por hora y corta por horas disponibles (null = sin corte). */
+/** Horas de una tarea ya decidida (las del nivel elegido), o null si no se cargaron. */
+export const horasDecididas = (i) => {
+  const h = i.decision === 'max' ? i.max_h : i.mvp_h;
+  return ok(h) ? h : null;
+};
+
+/**
+ * Las tareas ya decididas (MVP o Max marcados a mano) entran primero, con sus horas.
+ * El resto de los pasos se ordena por puntos por hora y llena las horas que quedan (null = sin corte).
+ */
 export function calcular(items, horas) {
   const tope = ok(horas) ? horas : Infinity;
   const puntuables = items.filter((i) => !i.fijo);
   const activos = puntuables.filter((i) => !i.nada);
+  const decididas = activos.filter((i) => i.decision === 'mvp' || i.decision === 'max')
+    .map((i) => ({ item_id: i.id, tipo: i.decision, horas: horasDecididas(i) }));
+  const yaDecidida = new Set(decididas.map((d) => d.item_id));
   const orden = { todo: 0, mvp: 0, subir: 1 };
-  const filas = activos.flatMap((i) => pasos(i).pasos)
+  const filas = activos.filter((i) => !yaDecidida.has(i.id)).flatMap((i) => pasos(i).pasos)
     .sort((a, b) => (Math.abs(b.ratio - a.ratio) > EPS ? b.ratio - a.ratio : orden[a.tipo] - orden[b.tipo] || a.horas - b.horas));
   const nivel = Object.fromEntries(puntuables.map((i) => [i.id, 'nada']));
   const plan = {};
   let usadas = 0;
+  for (const d of decididas) {
+    nivel[d.item_id] = d.tipo;
+    if (d.horas) { plan[d.item_id] = d.horas; usadas += d.horas; }
+  }
+  const decididasHoras = usadas;
   for (const f of filas) {
     const previo = f.tipo !== 'subir' || nivel[f.item_id] === 'mvp';
     f.entra = previo && usadas + f.horas <= tope + EPS;
@@ -105,9 +122,10 @@ export function calcular(items, horas) {
     f.acumulado = usadas;
   }
   return {
-    filas, nivel, plan, usadas,
+    filas, nivel, plan, usadas, decididas, decididasHoras,
+    excedidas: decididasHoras > tope + EPS,
     puntos: filas.filter((f) => f.entra).reduce((s, f) => s + f.puntos, 0),
-    sinPuntuar: activos.filter((i) => !pasos(i).pasos.length).map((i) => i.id),
+    sinPuntuar: activos.filter((i) => !yaDecidida.has(i.id) && !pasos(i).pasos.length).map((i) => i.id),
   };
 }
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
 import { addDays, fmtDay, fmtMin, mondayOf, todayStr, weekday } from '../lib.js';
-import { calcular, fmtH, fmtN, leerNum, norm, parseLista, partes, pasos } from '../priorities.js';
+import { calcular, fmtH, fmtN, horasDecididas, leerNum, norm, parseLista, partes, pasos } from '../priorities.js';
 import TaskEditor, { useComplete } from '../components/TaskEditor.jsx';
 
 const EJEMPLO = `Eventos
@@ -161,11 +161,19 @@ function Lista({ tasks, types, onReload, onError, onEdit, onToggle }) {
 const CAMPOS = [['mvp_h', 'MVP · horas'], ['mvp_p', 'MVP · puntos'], ['max_h', 'Max · horas'], ['max_p', 'Max · puntos']];
 const txt = (n) => (n == null ? '' : String(n).replace('.', ','));
 
+const NIVEL = { mvp: 'MVP', max: 'Max' };
+
 function Puntaje({ t, onPatch }) {
   const [v, setV] = useState(() => Object.fromEntries(CAMPOS.map(([k]) => [k, txt(t[k])])));
+  const puntuada = CAMPOS.some(([k]) => t[k] != null);
+  const [abierto, setAbierto] = useState(puntuada);
+  // Decidir rápido (MVP, Max o Nada) o puntuar para las decisiones difíciles.
+  const modo = t.nada ? 'nada' : t.decision || (abierto ? 'puntuar' : null);
+  const decidir = (d) => { setAbierto(false); onPatch(t.id, { decision: t.decision === d ? null : d, nada: false }); };
   const vivo = { id: t.id, ...Object.fromEntries(CAMPOS.map(([k]) => [k, leerNum(v[k])])) };
   const { pasos: ps, aviso } = pasos(vivo);
   const subir = ps.find((p) => p.tipo === 'subir');
+  const hd = t.decision ? horasDecididas({ ...vivo, decision: t.decision }) : null;
   const guardar = (k) => { if (vivo[k] !== t[k] && (vivo[k] != null || !v[k].trim())) onPatch(t.id, { [k]: vivo[k], ...(vivo[k] ? { nada: false } : {}) }); };
   // Se guarda al salir del campo y también solo, medio segundo después de dejar de escribir.
   useEffect(() => {
@@ -173,34 +181,44 @@ function Puntaje({ t, onPatch }) {
     return () => clearTimeout(id);
   }, [v]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <li className={`score${t.nada ? ' nada' : ''}`}>
+    <li className={`score${t.nada ? ' nada' : ''}${modo ? '' : ' undecided'}`}>
       <div className="score-title">
         <strong>{t.titulo}</strong>
         <span className="muted small">
           {t.nada ? 'No se hace esta semana.'
+            : t.decision ? `${NIVEL[t.decision]}, decidido. ${hd ? `Ocupa ${fmtH(hd)}.` : 'Sin horas: no descuenta tiempo.'}`
+            : !modo ? 'Sin decidir'
             : aviso || (ps.length ? ps.map((p) => (p.tipo === 'subir' ? `subir a Max suma ${fmtH(p.horas)} y ${fmtN(p.puntos)} puntos: ${fmtN(p.ratio)} por hora` : `${PASO[p.tipo]}: ${fmtN(p.ratio)} por hora`)).join(' · ') : 'Sin puntuar')}
           {!subir && ps[0]?.tipo === 'todo' && !aviso && leerNum(v.mvp_h) ? ' (rinde más por hora que el MVP)' : ''}
         </span>
       </div>
-      <div className="score-in">
-        {CAMPOS.map(([k, label]) => (
+      <div className="score-pick" role="group" aria-label={`Decisión para ${t.titulo}`}>
+        {[['mvp', 'MVP'], ['max', 'Max']].map(([d, l]) => (
+          <button key={d} className={`chip${t.decision === d && !t.nada ? ' on' : ''}`} aria-pressed={t.decision === d && !t.nada} onClick={() => decidir(d)}>{l}</button>
+        ))}
+        <button className={`chip${t.nada ? ' on' : ''}`} aria-pressed={t.nada} onClick={() => { setAbierto(false); onPatch(t.id, { nada: !t.nada, decision: null }); }}>Nada</button>
+        <button className={`chip${modo === 'puntuar' ? ' on' : ''}`} aria-pressed={modo === 'puntuar'} onClick={() => { setAbierto(true); if (t.decision || t.nada) onPatch(t.id, { decision: null, nada: false }); }}>Puntuar</button>
+      </div>
+      {(modo === 'puntuar' || t.decision) && !t.nada && <div className="score-in">
+        {CAMPOS.filter(([k]) => modo === 'puntuar' || k === `${t.decision}_h`).map(([k, label]) => (
           <label key={k}><span>{label}</span>
             <input inputMode="decimal" value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} onBlur={() => guardar(k)}
               aria-label={`${label} de ${t.titulo}`} aria-invalid={Boolean(v[k].trim()) && vivo[k] == null} />
           </label>
         ))}
-        <button className={`chip${t.nada ? ' on' : ''}`} aria-pressed={t.nada} onClick={() => onPatch(t.id, { nada: !t.nada })}>Nada</button>
-      </div>
+        {t.decision && <span className="muted small">opcional: si las ponés, se descuentan de tus horas</span>}
+      </div>}
     </li>
   );
 }
 
 function Puntuar({ tasks, onPatch, onNext }) {
   const list = tasks.filter((t) => t.estado === 'pendiente' && !t.fija);
-  const faltan = list.filter((t) => !t.nada && !pasos(t).pasos.length).length;
+  const faltan = list.filter((t) => !t.nada && !t.decision && !pasos(t).pasos.length).length;
+  const decididas = list.filter((t) => t.nada || t.decision).length;
   return (
     <section className="panel">
-      <p className="muted small score-help">Poné los <strong>totales</strong> de cada nivel; la diferencia la calcula la app. Si el MVP lleva 1 h y vale 10, y el Max lleva 10 h y vale 25, escribí 1, 10, 10 y 25. Para los puntos sirve la escala 1, 3, 10, 30, 100. Se guarda solo.</p>
+      <p className="muted small score-help">Si ya sabés la respuesta, marcá <strong>MVP</strong>, <strong>Max</strong> o <strong>Nada</strong>: entra así, sin puntaje. Usá <strong>Puntuar</strong> para las decisiones difíciles y poné los <strong>totales</strong> de cada nivel; la diferencia la calcula la app. Si el MVP lleva 1 h y vale 10, y el Max lleva 10 h y vale 25, escribí 1, 10, 10 y 25. Para los puntos sirve la escala 1, 3, 10, 30, 100. Se guarda solo.</p>
       {list.length === 0 && <p className="muted">No hay tareas para puntuar. Agregalas en Lista.</p>}
       {agrupar(list).map(([nombre, items]) => (
         <div key={nombre} className="in-group">
@@ -210,7 +228,7 @@ function Puntuar({ tasks, onPatch, onNext }) {
       ))}
       <div className="sticky-foot">
         <button className="btn primary" disabled={!list.length} onClick={onNext}>Calcular</button>
-        <span className="muted small">{faltan ? `${faltan} sin puntuar: no entran en el orden` : 'Todo puntuado'}</span>
+        <span className="muted small">{decididas ? `${decididas} decididas · ` : ''}{faltan ? `${faltan} sin decidir ni puntuar: no entran` : 'Todo listo'}</span>
       </div>
     </section>
   );
@@ -233,15 +251,16 @@ function Orden({ tasks, onError, onBack }) {
       await api.put('/tasks/plan', {
         semana,
         tasks: [
-          ...elegidas.map((t) => ({ id: t.id, nivel: r.nivel[t.id], ...(t.wicked ? {} : { estimado_min: Math.min(60000, Math.max(1, Math.round(r.plan[t.id] * 60))) }) })),
+          ...elegidas.map((t) => ({ id: t.id, nivel: r.nivel[t.id], ...(t.wicked || !r.plan[t.id] ? {} : { estimado_min: Math.min(60000, Math.max(1, Math.round(r.plan[t.id] * 60))) }) })),
           ...fijas.map((t) => ({ id: t.id, nivel: null })),
         ],
       });
       navigate(`/?semana=${semana}`);
     } catch (e) { onError(e.message); }
   }
-  if (!r.filas.length) return <section className="panel"><p className="muted">Todavía no hay nada puntuado.</p><button className="btn" onClick={onBack}>Ir a Puntuar</button></section>;
-  const max = r.filas[0].ratio;
+  if (!r.filas.length && !r.decididas.length) return <section className="panel"><p className="muted">Todavía no hay nada puntuado.</p><button className="btn" onClick={onBack}>Ir a Puntuar</button></section>;
+  const max = r.filas[0]?.ratio || 1;
+  const sinHoras = r.decididas.filter((d) => !d.horas).length;
   return (
     <>
       <section className="panel">
@@ -249,8 +268,23 @@ function Orden({ tasks, onError, onBack }) {
           <label>¿Cuántas horas tenés?
             <input className="num" inputMode="decimal" value={horas} placeholder="sin corte" onChange={(e) => { setHoras(e.target.value); localStorage.setItem('dw.horas', e.target.value); }} />
           </label>
-          <p className="muted small">Entran <strong>{fmtH(r.usadas)}</strong> y {fmtN(r.puntos)} puntos.{fijas.length ? ` Aparte van tus ${fijas.length} fijas: descontá su tiempo de las horas.` : ''}</p>
+          <p className="muted small">Entran <strong>{fmtH(r.usadas)}</strong>{r.decididas.length ? `: ${fmtH(r.decididasHoras)} de lo decidido` : ''}{r.filas.length ? ` y ${fmtN(r.puntos)} puntos de lo puntuado` : ''}.{sinHoras ? (sinHoras === 1 ? ' Una decidida sin horas no descuenta tiempo.' : ` ${sinHoras} decididas sin horas no descuentan tiempo.`) : ''}{fijas.length ? ` Aparte van tus ${fijas.length} fijas: descontá su tiempo de las horas.` : ''}</p>
         </div>
+        {r.excedidas && <p className="warn small">Lo decidido ya ocupa {fmtH(r.decididasHoras)}, más que tus horas: no queda lugar para lo puntuado.</p>}
+        {r.decididas.length > 0 && (
+          <>
+            <h3 className="h3">Decididas <span className="muted small">{r.decididas.length} · entran primero</span></h3>
+            <ul className="orden decididas">
+              {r.decididas.map((d) => (
+                <li key={d.item_id}>
+                  <span className="orden-n">✓</span>
+                  <span className="orden-t"><strong>{byId[d.item_id].titulo}</strong><span className="task-meta">{NIVEL[d.tipo]} · {d.horas ? fmtH(d.horas) : 'sin horas'}</span></span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {r.filas.length > 0 && r.decididas.length > 0 && <h3 className="h3">Por puntaje <span className="muted small">llenan las horas que quedan</span></h3>}
         <ol className="orden">
           {r.filas.map((f, i) => (
             <li key={`${f.item_id}-${f.tipo}`} className={f.entra ? '' : 'out'}>

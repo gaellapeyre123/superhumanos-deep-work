@@ -294,9 +294,13 @@ label.check input { flex: none; margin-top: 2px; }
 .badge.solid { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .score-help { margin: 0; max-width: 78ch; }
 .score { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--rule); }
-.score-title { display: flex; flex-direction: column; min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.score-title { display: flex; flex-direction: column; min-width: 0; flex: 1 1 280px; overflow-wrap: anywhere; }
 .score.nada .score-title strong, .score.nada label { opacity: .4; }
-.score-in { display: flex; align-items: flex-end; gap: 8px; }
+.score { flex-wrap: wrap; }
+.score-pick { display: flex; gap: 6px; flex-wrap: wrap; }
+.score-in { display: flex; align-items: flex-end; gap: 8px; margin-left: auto; }
+.score.undecided .score-title strong { font-weight: 600; }
+.orden.decididas .orden-n { color: var(--ink); }
 .score-in label { gap: 3px; font-size: 11px; white-space: nowrap; }
 .score-in input:not([type=checkbox]) { width: 78px; padding: 8px; text-align: right; }
 .score-in input[aria-invalid=true] { border-color: #ffd166; }
@@ -454,7 +458,10 @@ label.check input { flex: none; margin-top: 2px; }
   .in-row { flex-wrap: wrap; gap: 0 12px; }
   .in-tags { flex-basis: 100%; justify-content: flex-start; padding: 0 0 10px 28px; }
   .score { flex-direction: column; align-items: stretch; gap: 8px; }
-  .score-in { display: grid; grid-template-columns: repeat(2, 1fr); }
+  .score-title { flex: none; }
+  .score-pick { display: grid; grid-template-columns: repeat(4, 1fr); }
+  .score-pick .chip { justify-content: center; }
+  .score-in { display: grid; grid-template-columns: repeat(2, 1fr); margin-left: 0; }
   .score-in input:not([type=checkbox]) { width: 100%; }
   .score-in .chip { justify-content: center; }
   .resumen { grid-template-columns: 1fr 1fr; }

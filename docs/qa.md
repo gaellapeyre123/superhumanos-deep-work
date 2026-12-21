@@ -104,6 +104,7 @@ Ejecutadas el 2026-12-21 en local, en escritorio (1360 px) y celular (375 px):
 | M19 | Timer 1 h 05 pasado del plan: `+1:05:39` entra en el círculo | ✅ |
 | M20 | Sumar 5 minutos y pasar a cronómetro con la sesión en curso | ✅ |
 | M21 | Corregir el tiempo al terminar y cerrar con dos tareas, una wicked | ✅ |
+| M22 | Decidir rápido: Max con 3,5 h y MVP sin horas entran primero; el puntaje llena las 12 h que quedan; recargar conserva todo; pasar a la semana (escritorio y 375 px) | ✅ |
 
 ### Defectos encontrados y corregidos durante el QA
 

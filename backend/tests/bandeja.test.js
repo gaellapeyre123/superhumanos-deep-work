@@ -26,7 +26,11 @@ describe('Bandeja', () => {
     const { tasks } = (await u.get('/api/tasks')).body;
     const g = tasks.find((t) => t.titulo === 'Guion');
     const up = (await u.patch(`/api/tasks/${g.id}`, { mvp_h: 1.5, mvp_p: 10, max_h: 10, max_p: 25 }).expect(200)).body.task;
-    expect(up).toMatchObject({ mvp_h: 1.5, mvp_p: 10, max_h: 10, max_p: 25, lista: 'Canal' });
+    expect(up).toMatchObject({ mvp_h: 1.5, mvp_p: 10, max_h: 10, max_p: 25, lista: 'Canal', decision: null });
+    const dec = (await u.patch(`/api/tasks/${g.id}`, { decision: 'max' }).expect(200)).body.task;
+    expect(dec.decision).toBe('max');
+    await u.patch(`/api/tasks/${g.id}`, { decision: 'todo' }).expect(400);
+    expect((await u.patch(`/api/tasks/${g.id}`, { decision: null }).expect(200)).body.task.decision).toBeNull();
   });
 
   it('elige las tareas de una semana y reemplaza la elección anterior', async () => {

@@ -112,3 +112,21 @@ test('en 500 semanas al azar respeta las horas y los empates no rompen el orden'
 test('lee números con coma y descarta lo que no es número', () => {
   assert.deepEqual(['1,5', '10', '', 'x', '-2', '0'].map(leerNum), [1.5, 10, null, null, null, 0]);
 });
+
+test('las decididas entran primero con sus horas y el puntaje llena lo que queda', () => {
+  const items = [
+    { id: 'x', decision: 'max', max_h: 5, mvp_h: 1 },
+    { id: 'y', decision: 'mvp' }, // sin horas: entra igual, sin descontar
+    t('a', 2, 20), t('b', 3, 9),
+  ];
+  const r = calcular(items, 8);
+  assert.deepEqual(r.nivel, { x: 'max', y: 'mvp', a: 'mvp', b: 'nada' });
+  assert.equal(r.decididasHoras, 5);
+  assert.equal(r.usadas, 7);
+  assert.deepEqual(r.filas.map((f) => f.item_id), ['a', 'b']);
+  assert.deepEqual(r.sinPuntuar, []);
+  assert.equal(r.excedidas, false);
+  assert.equal(calcular([{ id: 'x', decision: 'max', max_h: 9 }, t('a', 1, 5)], 8).excedidas, true);
+  // Una decidida con puntaje cargado no se vuelve a ordenar; "Nada" manda sobre la decisión.
+  assert.deepEqual(calcular([{ ...t('a', 1, 5, 3, 30), decision: 'mvp' }, { id: 'n', decision: 'max', nada: true }], 10).nivel, { a: 'mvp', n: 'nada' });
+});

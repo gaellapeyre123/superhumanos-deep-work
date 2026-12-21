@@ -13,7 +13,7 @@ Aplicación web full stack para **planificar, ejecutar y medir sesiones de Deep 
 
 ## Qué hace
 
-- **Bandeja de entrada:** se pega la lista cruda y la app la divide en tareas. Cada una se puntúa con los **totales** de su versión MVP y su versión Max (horas y puntos); la app calcula la diferencia, ordena por puntos por hora, corta según las horas disponibles y pasa solo lo elegido a la semana.
+- **Bandeja de entrada:** se pega la lista cruda y la app la divide en tareas. Lo obvio se decide con un toque (MVP, Max o Nada) y entra primero; lo difícil se puntúa con los **totales** de su versión MVP y su versión Max (horas y puntos): la app calcula la diferencia, ordena por puntos por hora, corta según las horas disponibles y pasa solo lo elegido a la semana.
 - **Bloques del día** (mañana, gimnasio, una reunión) con o sin sesiones adentro, y **semana genérica** que se copia sola en cada semana nueva.
 - **Planificador semanal:** panel de tareas y semana de lunes a domingo. Se agregan sesiones por día y se **arrastran tareas a las sesiones**. Distingue a simple vista una sesión *agendada sin tarea* (contorno punteado) de una *con tarea* (tarjeta llena).
 - **Tipos de tarea editables:** por defecto *Deep Work*, *Shallow Work* y *Creative Work*.
