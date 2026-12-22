@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test src/priorities.test.js src/prediction.test.js src/agenda.test.js"
+    "test": "node --test src/priorities.test.js src/prediction.test.js src/agenda.test.js src/deshacer.test.js"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

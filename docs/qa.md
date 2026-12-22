@@ -70,7 +70,7 @@ Cómo correr la suite automática: `cd backend && npm test`.
 
 15 pruebas: importar una lista sin duplicar, plan de la semana, completar fuera de una sesión, varias tareas por sesión, reparto del tiempo, sesión sin límite, tiempo editable en cada estado, sesiones pasadas, bloques, semana genérica (copia única, compromisos de una sola vez, sesiones faltantes) y predicción por categoría con tareas wicked afuera. ✅
 
-En el frontend, `npm test` corre 19 pruebas del lector de listas, el cálculo por saltos, la predicción y el acomodo por horario. ✅
+En el frontend, `npm test` corre 21 pruebas del lector de listas, el cálculo por saltos, la predicción, el acomodo por horario y deshacer/rehacer. ✅
 
 ### Calendario por horario y operaciones en lote (`tests/agenda.test.js`, frontend `src/agenda.test.js`, versión del 2026-12-21)
 
@@ -124,6 +124,10 @@ Ejecutadas el 2026-12-21 en local, en escritorio (1360 px) y celular (375 px):
 | M28 | Doble clic a las 8:15 → evento de 8:15 a 9:15; las sesiones del día se corren a después del evento | ✅ |
 | M29 | Vista Lista con la hora de cada sesión y selección por clic; vista Horario en 375 px se desliza de costado sin romper la página | ✅ |
 | M30 | Control desde el chat (base local): semana con horarios, tareas filtradas, orden con 10 h y un lote con 3 operaciones buenas y 2 malas (informa cada una y sigue) | ✅ |
+| M31 | Colores: Deep Work azul, almuerzo ámbar, entrenamiento verde, rutina violeta, otros eventos gris, en las dos vistas, con leyenda | ✅ |
+| M32 | Mover una sesión a las 15:30 y Ctrl+Z: vuelve a acomodarse sola | ✅ |
+| M33 | Borrar un bloque con 3 sesiones (una con tarea), Ctrl+Z, Ctrl+Y y Ctrl+Z: vuelve el bloque con sus sesiones y la tarea en su lugar | ✅ |
+| M34 | Copiar una sesión, pegarla en el sábado a las 16:15 y deshacer con el botón: la pegada desaparece | ✅ |
 | M22 | Decidir rápido: Max con 3,5 h y MVP sin horas entran primero; el puntaje llena las 12 h que quedan; recargar conserva todo; pasar a la semana (escritorio y 375 px) | ✅ |
 
 ### Defectos encontrados y corregidos durante el QA

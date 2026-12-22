@@ -136,12 +136,14 @@ Común a ambos modos:
 ### RF15 · Calendario por horario
 - Vista *Horario* (por defecto en pantallas anchas) además de la vista *Lista*. Cada día es una columna dividida en horas.
 - Los eventos y bloques con hora ocupan su lugar. Una sesión puede tener **hora fija**; las demás se acomodan solas: las de un bloque desde el inicio del bloque y las sueltas desde la hora en que arranca el día (ajuste `dia_inicio`), saltando todo lo ocupado. Si una sesión no entra en su bloque, se marca.
+- Cada bloque tiene un color según su tipo, bien distinto de los demás: Deep Work, Shallow Work y comidas, Creative Work, entrenamiento, rutinas y otros eventos. Manda el nombre del bloque (entrenamiento, cardio, rutina, almuerzo…) y, si no dice nada, el tipo de sus sesiones. Las sesiones llevan el color de su tipo en el borde.
 - Doble clic en una hora libre agrega una sesión fija a esa hora o un evento. Arrastrar una sesión a otra hora la fija ahí; arrastrar una tarea a una hora crea la sesión.
 
 ### RF16 · Selección, copiar, pegar y borrar
 - Elegir sesiones y bloques con clic, Ctrl+clic, arrastrando un rectángulo sobre un espacio vacío o con Ctrl+A (toda la semana).
 - Ctrl+C copia, Ctrl+X corta y Ctrl+V pega en el día (y la hora, en la vista Horario) bajo el mouse; también desde la barra. Lo pegado mantiene la distancia en días y en minutos; un bloque se copia con sus sesiones y tareas pendientes.
 - Supr borra todo lo elegido después de confirmar. Borrar un bloque borra sus sesiones vacías y deja sueltas las que tienen tareas. Una sesión en curso no se borra.
+- Ctrl+Z deshace y Ctrl+Y (o Ctrl+Shift+Z) rehace los últimos 50 cambios del calendario: mover, poner o sacar tareas, pegar, cortar, borrar, crear y editar sesiones o bloques, marcar un bloque y copiar la semana genérica. También hay un botón «Deshacer». Cada cambio guarda cómo estaban y cómo quedaron las sesiones y bloques que tocó; lo borrado vuelve con sus tareas pendientes (una sesión ya hecha vuelve sin su historial). La pila vive en el navegador: se pierde al recargar y no incluye los cambios hechos desde el chat.
 - Soltar una tarea sobre una sesión elegida la pone en todas las elegidas (una tarea en varios bloques). Con Ctrl, arrastrarla desde una sesión la copia en vez de moverla.
 
 ### RF17 · Control desde el chat

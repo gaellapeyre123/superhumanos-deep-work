@@ -136,3 +136,28 @@ export function pegar(clip, fecha, minuto = null, days = []) {
   for (const s of sessions) delete s.tipo;
   return { blocks, sessions };
 }
+
+// ── Colores por tipo de bloque ───────────────────────────────
+// Cada bloque toma una clase (k-deep, k-shallow…) y el CSS le da un color bien distinto.
+// Primero manda el nombre (entrenamiento, rutina, almuerzo); si no dice nada, el tipo de sus sesiones.
+const POR_NOMBRE = [
+  ['entreno', /entren|cardio|gym|gimnas|correr|running|deporte|yoga|natacion|pesas|futbol|tenis|padel|crossfit/],
+  ['rutina', /rutina|activacion|desactivacion|ritual|meditacion/],
+  ['shallow', /almuerzo|comida|cena|desayuno|merienda/],
+];
+export function claseTipo(type) {
+  const n = norm(type?.nombre);
+  if (n.includes('shallow')) return 'shallow';
+  if (n.includes('creativ')) return 'creativo';
+  if (n.includes('deep')) return 'deep';
+  return 'otro';
+}
+export const claseSesion = (s, typeById = {}) => claseTipo(typeById[s.type_id ?? s.tasks?.[0]?.type_id]);
+export function claseBloque(b, sessions = [], typeById = {}) {
+  const n = norm(b.nombre);
+  for (const [k, re] of POR_NOMBRE) if (re.test(n)) return k;
+  const cuenta = {};
+  for (const s of sessions) if (s.block_id === b.id) cuenta[claseSesion(s, typeById)] = (cuenta[claseSesion(s, typeById)] || 0) + 1;
+  const [mas] = Object.entries(cuenta).sort((x, y) => y[1] - x[1]);
+  return mas ? mas[0] : 'evento';
+}

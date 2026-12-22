@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { DIAS, ESTADOS, fmtDay, toTime } from '../lib.js';
-import { bloqueEn, minutosDe, PX, redondear } from '../agenda.js';
+import { bloqueEn, claseBloque, claseSesion, minutosDe, PX, redondear } from '../agenda.js';
 
 function useAhora() {
   const [ahora, setAhora] = useState(() => minutosDe(Date.now()));
@@ -23,7 +23,7 @@ function TimeSession({ s, h, desde, index, enBloque, typeById, tplById, selected
   const type = typeById[s.type_id ?? tplById[s.template_id]?.type_id];
   return (
     <div ref={ref} {...drag.listeners} {...drag.attributes} data-sel={`s:${s.id}`}
-      className={['tg-session', s.tasks.length ? 'has-task' : 'no-task', `st-${s.estado}`, selected ? 'sel' : '', drop.isOver ? 'over' : '',
+      className={['tg-session', `k-${claseSesion(s, typeById)}`, s.tasks.length ? 'has-task' : 'no-task', `st-${s.estado}`, selected ? 'sel' : '', drop.isOver ? 'over' : '',
         h.fuera ? 'fuera' : '', enBloque ? 'en-bloque' : '', drag.isDragging ? 'dragging' : ''].join(' ')}
       style={{ top: (h.inicio - desde) * PX, height: alto, transform: t ? `translate3d(${t.x}px, ${t.y}px, 0)` : undefined }}
       onClick={(e) => !e.target.closest('button') && onSelect(`s:${s.id}`, e)}
@@ -68,7 +68,7 @@ function TimeDay({ day, isToday, isPast, horario, orden, desde, hasta, ahora, se
     <div ref={setNodeRef} data-tday={day.fecha} data-fecha={day.fecha} onDoubleClick={dobleClick}
       className={`tg-day${isToday ? ' today' : ''}${isPast ? ' past' : ''}${isOver ? ' over' : ''}`}>
       {conHora.map((b) => (
-        <div key={b.id} data-sel={`b:${b.id}`} className={`tg-block${b.hecho ? ' done' : ''}${llenos.has(b.id) ? ' contenedor' : ''}${sel.has(`b:${b.id}`) ? ' sel' : ''}`}
+        <div key={b.id} data-sel={`b:${b.id}`} className={`tg-block k-${claseBloque(b, day.sessions, rest.typeById)}${b.hecho ? ' done' : ''}${llenos.has(b.id) ? ' contenedor' : ''}${sel.has(`b:${b.id}`) ? ' sel' : ''}`}
           style={{ top: top(b.inicio), height: Math.max(18, (b.dur_min || 60) * PX) }}>
           <span className="tg-block-name" data-sel-hit title="Doble clic para editar">{b.nombre}</span>
           <span className="tg-time">{toTime(b.inicio)}–{toTime((b.inicio + (b.dur_min || 60)) % 1440)}</span>
@@ -102,7 +102,7 @@ export function TimeGrid({ week, horarios, desde, hasta, sel, ...rest }) {
         {week.days.map((d) => (
           <div key={d.fecha} className="tg-alldaycell" data-fecha={d.fecha}>
             {d.blocks.filter((b) => b.inicio == null).map((b) => (
-              <div key={b.id} data-sel={`b:${b.id}`} data-sel-hit className={`tg-chip${sel.has(`b:${b.id}`) ? ' sel' : ''}`}
+              <div key={b.id} data-sel={`b:${b.id}`} data-sel-hit className={`tg-chip k-${claseBloque(b, d.sessions, rest.typeById)}${sel.has(`b:${b.id}`) ? ' sel' : ''}`}
                 onDoubleClick={() => rest.onEditBlock(b)} title="Bloque sin hora: sus sesiones se acomodan en el tiempo libre">{b.nombre}</div>
             ))}
           </div>

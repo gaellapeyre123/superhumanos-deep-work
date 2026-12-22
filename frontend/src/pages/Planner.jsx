@@ -5,7 +5,8 @@ import {
 } from '@dnd-kit/core';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { addDays, DIAS, fmtDay, toTime } from '../lib.js';
+import { addDays, DIAS, fmtDay, mondayOf, toTime } from '../lib.js';
+import { aplicar, cambio, foto, fotoSesion, plan } from '../deshacer.js';
 import { bloqueEn, copiar, horario, pegar, PX, rango, redondear } from '../agenda.js';
 import TaskEditor, { useComplete } from '../components/TaskEditor.jsx';
 import { BlockEditor, SessionCreate, SessionEditor } from '../components/SessionEditors.jsx';
@@ -48,6 +49,13 @@ export default function Planner() {
   const [lazo, setLazo] = useState(null);
   const pedido = useRef(0);
   const puntero = useRef({ x: null, y: null, copia: false });
+  // Deshacer y rehacer: pila de cambios (foto antes y después), ids nuevos de lo que se volvió a crear y la foto al abrir un editor.
+  const pila = useRef([]);
+  const rehechos = useRef([]);
+  const alias = useRef({ s: {}, b: {} });
+  const ocupado = useRef(false);
+  const antesModal = useRef(null);
+  const [, setVersion] = useState(0);
 
   const load = useCallback(async () => {
     pedido.current += 1;
@@ -61,8 +69,10 @@ export default function Planner() {
       }
       const [t, ty, tp, pred] = await Promise.all([api.get('/tasks'), api.get('/types'), api.get('/templates'), api.get('/stats/prediction')]);
       if (n === pedido.current) setData({ week, tasks: t.tasks, types: ty.types, templates: tp.templates, pred }); // si cambiaste de semana, gana el último pedido
+      return week;
     } catch (e) {
       setError(e.message);
+      return null;
     }
   }, [start]);
   useEffect(() => { setMsg(null); load(); }, [load]);
@@ -98,15 +108,73 @@ export default function Planner() {
   );
   const [desde, hasta] = useMemo(() => (data ? rango(data.week.days, horarios, diaInicio) : [480, 1200]), [data, horarios, diaInicio]);
 
-  const run = async (fn) => {
+  // Foto de la semana visible y, si hace falta, de otras (lo pegado puede caer en otra semana).
+  async function fotoSemanas(week, lunes = []) {
+    const days = [...week.days];
+    for (const m of lunes) if (m !== week.monday) days.push(...(await api.get(`/week?start=${m}`)).days);
+    return foto(days);
+  }
+  async function registrar(etiqueta, antes, week, lunes = []) {
+    if (!antes || !week) return;
+    const despues = await fotoSemanas(week, lunes);
+    // Lo que ya no está pudo mudarse a otra semana: si la sesión existe, se anota dónde quedó.
+    for (const id of Object.keys(antes.s)) {
+      if (despues.s[id]) continue;
+      try { const r = await api.get(`/sessions/${id}`); despues.s[id] = fotoSesion(r.session || r); } catch { /* se borró */ }
+    }
+    const c = cambio(antes, despues);
+    if (!c) return;
+    pila.current.push({ etiqueta, c });
+    if (pila.current.length > 50) pila.current.shift();
+    rehechos.current = [];
+    setVersion((v) => v + 1);
+  }
+  const run = async (fn, opts = {}) => {
     setError(null);
     setMsg(null);
+    const lunes = opts.semanas || [];
+    const antes = opts.deshacer && data ? await fotoSemanas(data.week, lunes).catch(() => null) : null;
     let ok = true;
     try { await fn(); } catch (e) { setError(e.message); ok = false; }
-    await load();
+    const week = await load();
+    if (antes) await registrar(opts.deshacer, antes, week, lunes).catch(() => {});
     return ok;
   };
-  const cerrar = () => { setModal(null); setError(null); load(); };
+  async function moverEnPila(desde, hacia, sentido) {
+    if (ocupado.current || !desde.current.length) return;
+    ocupado.current = true;
+    const paso = desde.current.pop();
+    setError(null);
+    setMsg(null);
+    setSel(new Set());
+    setConfirmar(null);
+    try {
+      await aplicar(plan(paso.c, sentido), api, alias.current);
+      hacia.current.push(paso);
+      setMsg(`${sentido === 0 ? 'Deshice' : 'Rehice'}: ${paso.etiqueta}.`);
+    } catch (e) {
+      setError(`No pude ${sentido === 0 ? 'deshacer' : 'rehacer'} «${paso.etiqueta}»: ${e.message}`);
+    }
+    ocupado.current = false;
+    setVersion((v) => v + 1);
+    await load();
+  }
+  const deshacer = () => moverEnPila(pila, rehechos, 0);
+  const rehacer = () => moverEnPila(rehechos, pila, 1);
+  // Abrir un editor guarda cómo estaba la semana: al guardar, el cambio entra en la pila.
+  const abrir = (m) => {
+    const etiqueta = m.session ? 'editar la sesión' : m.add ? 'agregar la sesión' : m.addBlock ? 'agregar el evento' : m.editBlock ? 'editar el bloque' : null;
+    antesModal.current = etiqueta && data ? { etiqueta, foto: foto(data.week.days) } : null;
+    setModal(m);
+  };
+  const cerrar = async () => {
+    setModal(null);
+    setError(null);
+    const antes = antesModal.current;
+    antesModal.current = null;
+    const week = await load();
+    if (antes) await registrar(antes.etiqueta, antes.foto, week).catch(() => {});
+  };
 
   const elegir = (key, e) => setSel((prev) => {
     if (e?.ctrlKey || e?.metaKey || e?.shiftKey) {
@@ -145,7 +213,8 @@ export default function Planner() {
     const pedidoPegar = pegar(clip, lugar.fecha, lugar.minuto, data.week.days);
     const fin = addDays(data.week.monday, 6);
     const fuera = [...pedidoPegar.blocks, ...pedidoPegar.sessions].some((x) => x.fecha < data.week.monday || x.fecha > fin);
-    const ok = await run(async () => { r = await api.post('/agenda/paste', pedidoPegar); });
+    const semanas = [...new Set([...pedidoPegar.blocks, ...pedidoPegar.sessions].map((x) => mondayOf(x.fecha)))];
+    const ok = await run(async () => { r = await api.post('/agenda/paste', pedidoPegar); }, { deshacer: 'pegar', semanas });
     if (!ok || !r) return;
     setSel(new Set([...r.sesiones.map((id) => `s:${id}`), ...r.bloques.map((id) => `b:${id}`)]));
     setMsg(`Pegué ${plural(r.sesiones.length, 'sesión', 'sesiones')}${r.bloques.length ? ` y ${plural(r.bloques.length, 'bloque', 'bloques')}` : ''}${lugar.minuto != null ? ` desde las ${toTime(lugar.minuto)}` : ''} el ${fmtDay(lugar.fecha)}.${fuera ? ' Una parte quedó en otra semana: mantiene la distancia en días.' : ''}${r.tareas_omitidas.length ? ' Las tareas ya completadas no se copiaron.' : ''}`);
@@ -157,11 +226,11 @@ export default function Planner() {
     const partes = [session_ids.length && plural(session_ids.length, 'sesión', 'sesiones'), block_ids.length && plural(block_ids.length, 'bloque', 'bloques')].filter(Boolean);
     setConfirmar(`¿Borrar ${partes.join(' y ')}?${hechas ? ` ${hechas === 1 ? 'Una ya está hecha y pierde' : `${hechas} ya están hechas y pierden`} su tiempo registrado.` : ''}`);
   }
-  async function borrar(keys = sel) {
+  async function borrar(keys = sel, etiqueta = 'borrar') {
     setConfirmar(null);
     const ids = separar(keys);
     let r = null;
-    if (await run(async () => { r = await api.post('/agenda/delete', ids); })) {
+    if (await run(async () => { r = await api.post('/agenda/delete', ids); }, { deshacer: etiqueta })) {
       setSel(new Set());
       setMsg(`Borré ${plural(r.sesiones, 'sesión', 'sesiones')}${r.bloques ? ` y ${plural(r.bloques, 'bloque', 'bloques')}` : ''}.${r.sueltas ? ` ${plural(r.sueltas, 'sesión quedó suelta', 'sesiones quedaron sueltas')} porque tenía tarea o historia.` : ''}`);
     }
@@ -170,7 +239,7 @@ export default function Planner() {
     if (!hacerCopia()) return;
     // Lo hecho se copia pero no se borra: su tiempo queda registrado.
     const keys = new Set([...sel].filter((k) => !k.startsWith('s:') || sessionById[Number(k.slice(2))]?.estado !== 'cerrada'));
-    await borrar(keys);
+    await borrar(keys, 'cortar');
     setMsg('Cortado: pegalo con Ctrl+V sobre otro día u hora.');
   }
 
@@ -185,6 +254,8 @@ export default function Planner() {
       if (confirmar && k === 'enter') { e.preventDefault(); borrar(); return; }
       if ((k === 'delete' || k === 'backspace') && sel.size) { e.preventDefault(); if (confirmar) borrar(); else pedirBorrar(); return; }
       if (!mod) return;
+      if (k === 'z' && !e.shiftKey) { e.preventDefault(); deshacer(); return; }
+      if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); rehacer(); return; }
       if (k === 'c' && sel.size) { e.preventDefault(); const c = hacerCopia(); if (c) setMsg(`Copié ${plural(c.sesiones, 'sesión', 'sesiones')}${c.bloques ? ` y ${plural(c.bloques, 'bloque', 'bloques')}` : ''}. Pegalas con Ctrl+V sobre otro día u hora.`); }
       else if (k === 'x' && sel.size) { e.preventDefault(); cortar(); }
       else if (k === 'v' && clip) { e.preventDefault(); pegarEn(destino()); }
@@ -253,25 +324,25 @@ export default function Planner() {
       if (!s || !col || arriba == null) return;
       const minuto = redondear(desde + (arriba - col.getBoundingClientRect().top) / PX);
       const day = data.week.days.find((d) => d.fecha === to.fecha);
-      await run(() => api.patch(`/sessions/${s.id}`, { ...(to.fecha !== s.fecha ? { fecha: to.fecha } : {}), hora: minuto, block_id: bloqueEn(day, minuto)?.id ?? null }));
+      await run(() => api.patch(`/sessions/${s.id}`, { ...(to.fecha !== s.fecha ? { fecha: to.fecha } : {}), hora: minuto, block_id: bloqueEn(day, minuto)?.id ?? null }), { deshacer: 'mover la sesión' });
       return;
     }
     const { task_id, from_session_id = null } = a;
     if (over.id === 'panel') {
-      if (from_session_id) await run(() => api.del(`/sessions/${from_session_id}/tasks/${task_id}`));
+      if (from_session_id) await run(() => api.del(`/sessions/${from_session_id}/tasks/${task_id}`), { deshacer: 'sacar la tarea de la sesión' });
       return;
     }
     const origen = copia ? null : from_session_id;
     if (to.session_id) {
       const grupo = sel.has(`s:${to.session_id}`) ? separar(sel).session_ids : [];
       if (grupo.length > 1) {
-        if (await run(() => api.post('/agenda/assign', { task_id, session_ids: grupo, from_session_id: origen }))) {
+        if (await run(() => api.post('/agenda/assign', { task_id, session_ids: grupo, from_session_id: origen }), { deshacer: 'poner la tarea en varias sesiones' })) {
           setMsg(`«${taskById[task_id]?.titulo}» quedó en ${grupo.length} sesiones.`);
         }
         return;
       }
       if (to.session_id === from_session_id) return;
-      await run(() => api.put(`/sessions/${to.session_id}/task`, { task_id, from_session_id: origen }));
+      await run(() => api.put(`/sessions/${to.session_id}/task`, { task_id, from_session_id: origen }), { deshacer: 'poner la tarea en la sesión' });
       return;
     }
     await run(async () => { // soltada en un bloque, un día o una hora: se crea una sesión con esa tarea
@@ -282,7 +353,7 @@ export default function Planner() {
       }
       const r = await api.post('/sessions', body);
       await api.put(`/sessions/${r.sessions[0].id}/task`, { task_id, from_session_id: origen });
-    });
+    }, { deshacer: 'crear la sesión con la tarea' });
   }
 
   if (!data) return <div className="loading">{error || 'Cargando la semana…'}</div>;
@@ -301,12 +372,12 @@ export default function Planner() {
   const dragged = taskById[dragData?.task_id];
   const handlers = {
     onOpen: (s) => navigate(`/sesion/${s.id}`),
-    onUnassign: (s, t) => run(() => api.del(`/sessions/${s.id}/tasks/${t.id}`)),
-    onEdit: (session) => setModal({ session }),
-    onAdd: (fecha, block) => setModal({ add: fecha, block }),
-    onAddBlock: (fecha) => setModal({ addBlock: fecha }),
-    onEditBlock: (block) => setModal({ editBlock: block }),
-    onToggleBlock: (b) => run(() => api.patch(`/blocks/${b.id}`, { hecho: !b.hecho })),
+    onUnassign: (s, t) => run(() => api.del(`/sessions/${s.id}/tasks/${t.id}`), { deshacer: 'sacar la tarea de la sesión' }),
+    onEdit: (session) => abrir({ session }),
+    onAdd: (fecha, block) => abrir({ add: fecha, block }),
+    onAddBlock: (fecha) => abrir({ addBlock: fecha }),
+    onEditBlock: (block) => abrir({ editBlock: block }),
+    onToggleBlock: (b) => run(() => api.patch(`/blocks/${b.id}`, { hecho: !b.hecho }), { deshacer: b.hecho ? 'desmarcar el bloque' : 'marcar el bloque como hecho' }),
     onSelect: elegir,
   };
   const nSel = separar(sel);
@@ -324,7 +395,13 @@ export default function Planner() {
             <button className={vista === 'horario' ? 'on' : ''} onClick={() => setVista('horario')}>Horario</button>
             <button className={vista === 'lista' ? 'on' : ''} onClick={() => setVista('lista')}>Lista</button>
           </div>
-          <Generica g={week.generica} monday={week.monday} onRun={run} onMsg={setMsg} />
+          <button className="btn ghost small" onClick={deshacer} disabled={!pila.current.length} aria-label="Deshacer"
+            title={pila.current.length ? `Deshacer: ${pila.current[pila.current.length - 1].etiqueta} (Ctrl+Z)` : 'Nada para deshacer'}>↶ Deshacer</button>
+          {rehechos.current.length > 0 && (
+            <button className="btn ghost small" onClick={rehacer} aria-label="Rehacer"
+              title={`Rehacer: ${rehechos.current[rehechos.current.length - 1].etiqueta} (Ctrl+Y)`}>↷</button>
+          )}
+          <Generica g={week.generica} monday={week.monday} onRun={(fn) => run(fn, { deshacer: 'copiar la semana genérica' })} onMsg={setMsg} />
           <button className="btn ghost small" onClick={() => setStart(addDays(week.monday, -7))} aria-label="Semana anterior">←</button>
           <button className="btn ghost small" onClick={() => setStart(null)}>Hoy</button>
           <button className="btn ghost small" onClick={() => setStart(addDays(week.monday, 7))} aria-label="Semana siguiente">→</button>
@@ -341,7 +418,7 @@ export default function Planner() {
       <div className={`planner${vista === 'horario' ? ' por-horario' : ''}`}>
         <TaskPanel tasks={tasks.filter((t) => t.estado === 'pendiente')} monday={week.monday} typeById={typeById} pred={pred} agendado={agendado}
           enCalendario={enCalendario} agendadoSemana={agendadoSemana}
-          onToggle={toggle} onEdit={(task) => setModal({ task })} onNew={() => setModal({ task: { semana: week.monday } })} />
+          onToggle={toggle} onEdit={(task) => abrir({ task })} onNew={() => abrir({ task: { semana: week.monday } })} />
         <div className="cal-zona" onPointerDown={onPointerDown}>
           {vista === 'horario' ? (
             <TimeGrid week={week} horarios={horarios} desde={desde} hasta={hasta} sel={sel} typeById={typeById} tplById={tplById}
@@ -354,11 +431,15 @@ export default function Planner() {
               ))}
             </div>
           )}
+          <p className="leyenda" aria-label="Colores de los bloques">
+            <span className="k-deep">Deep Work</span><span className="k-shallow">Shallow Work y almuerzo</span><span className="k-creativo">Creative Work</span>
+            <span className="k-entreno">Entrenamiento</span><span className="k-rutina">Rutinas</span><span className="k-evento">Otros eventos</span>
+          </p>
           <p className="muted small hint cal-hint">
             {vista === 'horario'
               ? 'Doble clic en una hora libre agrega una sesión o un evento. Arrastrá una sesión para fijarle la hora; las demás se acomodan solas alrededor de los eventos.'
               : 'Clic en una sesión la elige; con Ctrl o Shift, sumás más.'}
-            {' '}Arrastrando sobre un espacio vacío elegís varias. Ctrl+C copia, Ctrl+V pega en el día bajo el mouse y Supr borra.
+            {' '}Arrastrando sobre un espacio vacío elegís varias. Ctrl+C copia, Ctrl+V pega en el día bajo el mouse, Supr borra y Ctrl+Z deshace.
           </p>
         </div>
       </div>
@@ -401,8 +482,8 @@ export default function Planner() {
       {modal?.elegir && (
         <div className="menu flotante" style={{ left: Math.min(modal.elegir.x, window.innerWidth - 240), top: Math.min(modal.elegir.y, window.innerHeight - 120) }} role="dialog" aria-label="Agregar">
           <p className="muted small">{fmtDay(modal.elegir.fecha)} · {toTime(modal.elegir.minuto)}{modal.elegir.block ? ` · ${modal.elegir.block.nombre}` : ''}</p>
-          <button className="btn small" onClick={() => setModal({ add: modal.elegir.fecha, block: modal.elegir.block, hora: modal.elegir.minuto })}>+ Sesión a las {toTime(modal.elegir.minuto)}</button>
-          <button className="btn small ghost" onClick={() => setModal({ addBlock: modal.elegir.fecha, inicio: modal.elegir.minuto })}>+ Evento o bloque</button>
+          <button className="btn small" onClick={() => abrir({ add: modal.elegir.fecha, block: modal.elegir.block, hora: modal.elegir.minuto })}>+ Sesión a las {toTime(modal.elegir.minuto)}</button>
+          <button className="btn small ghost" onClick={() => abrir({ addBlock: modal.elegir.fecha, inicio: modal.elegir.minuto })}>+ Evento o bloque</button>
           <button className="link muted small" onClick={() => setModal(null)}>Cancelar</button>
         </div>
       )}
@@ -410,7 +491,8 @@ export default function Planner() {
         <TaskEditor task={modal.task} types={types} listas={unicos('lista')} categorias={unicos('categoria')} pred={pred} semana={week.monday}
           onClose={() => setModal(null)} onSaved={cerrar} />
       )}
-      {modal?.session && <SessionEditor session={modal.session} types={types} tasks={tasks} onClose={() => setModal(null)} onSaved={cerrar} onDeleted={cerrar} />}
+      {modal?.session && <SessionEditor session={modal.session} types={types} tasks={tasks} onClose={() => setModal(null)} onSaved={cerrar}
+        onDeleted={() => { if (antesModal.current) antesModal.current.etiqueta = 'borrar la sesión'; cerrar(); }} />}
       {modal?.add && (
         <SessionCreate fecha={modal.add} block={modal.block} hora={modal.hora} blocks={week.days.find((d) => d.fecha === modal.add)?.blocks || []}
           types={types} templates={templates} tasks={tasks} onClose={() => setModal(null)} onSaved={cerrar} />

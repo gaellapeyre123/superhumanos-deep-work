@@ -437,8 +437,24 @@ label.check input { flex: none; margin-top: 2px; }
 /* ── Calendario: selección, lazo y barra de acciones ── */
 .cal-zona { min-width: 0; position: relative; }
 .cal-hint { margin-top: 10px; }
-.slot.sel, .block.sel, .tg-session.sel, .tg-block.sel, .tg-chip.sel { outline: 2px solid #4da3ff; outline-offset: 1px; }
-.slot.fuera, .tg-session.fuera { box-shadow: inset 0 0 0 2px #ff8a3d; }
+.slot.sel, .block.sel, .tg-session.sel, .tg-block.sel, .tg-chip.sel { outline: 2px solid #ffffff; outline-offset: 2px; box-shadow: 0 0 0 5px rgba(255,255,255,.18); }
+.slot.fuera, .tg-session.fuera { box-shadow: inset 0 0 0 2px #ff4d4d; }
+
+/* Colores por tipo de bloque, bien distintos entre sí (la clase la pone claseBloque / claseSesion en agenda.js). */
+.k-deep { --c: #3d7bff; }
+.k-shallow { --c: #f5a524; }
+.k-creativo { --c: #e85bd0; }
+.k-entreno { --c: #2fd27a; }
+.k-rutina { --c: #a78bfa; }
+.k-evento, .k-otro { --c: #9a9a9a; }
+.block[class*="k-"], .tg-block[class*="k-"], .tg-chip[class*="k-"] {
+  border-color: color-mix(in srgb, var(--c) 45%, transparent); border-left: 4px solid var(--c);
+  background: color-mix(in srgb, var(--c) 18%, #0b0b0b);
+}
+.block[class*="k-"] .block-name, .tg-block[class*="k-"] .tg-block-name, .tg-chip[class*="k-"] { color: color-mix(in srgb, var(--c) 65%, #ffffff); }
+.slot[class*="k-"], .tg-session[class*="k-"] { border-left: 4px solid var(--c); }
+.leyenda { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 0; font-size: 12px; color: var(--ink-2); }
+.leyenda span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--c); margin-right: 6px; vertical-align: -1px; }
 .slot-hora { font-weight: 400; }
 body.lazo-activo, body.lazo-activo * { user-select: none !important; cursor: crosshair !important; }
 .lazo { position: fixed; z-index: 40; border: 1px solid #4da3ff; background: rgba(77,163,255,.12); pointer-events: none; }

@@ -5,6 +5,7 @@ import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { api } from '../api.js';
 import { DIAS, ESTADOS, fmtDay, fmtMin, toTime } from '../lib.js';
 import { faltaTotal, predecir } from '../prediction.js';
+import { claseBloque, claseSesion } from '../agenda.js';
 
 const LOCKED = ['cerrada', 'omitida'];
 
@@ -61,7 +62,7 @@ function SessionSlot({ session: s, typeById, tplById, onOpen, onUnassign, onEdit
   const type = typeById[s.type_id ?? tplById[s.template_id]?.type_id];
   return (
     <div ref={setNodeRef} data-sel={`s:${s.id}`} onClick={(e) => !e.target.closest('button, a, input') && onSelect(`s:${s.id}`, e)}
-      className={['slot', conTarea ? 'has-task' : 'no-task', `st-${s.estado}`, isOver ? 'over' : '', selected ? 'sel' : '', h?.fuera ? 'fuera' : ''].join(' ')}>
+      className={['slot', `k-${claseSesion(s, typeById)}`, conTarea ? 'has-task' : 'no-task', `st-${s.estado}`, isOver ? 'over' : '', selected ? 'sel' : '', h?.fuera ? 'fuera' : ''].join(' ')}>
       <div className="slot-head">
         <span className="slot-n">S{index + 1}{h && <span className="slot-hora" title={h.fija ? 'Hora fija' : 'Hora calculada'}> · {toTime(h.inicio)}</span>}</span>
         <span className="slot-state">{s.estado !== 'planificada' ? ESTADOS[s.estado] : conTarea ? 'Con tarea' : type?.nombre || 'Sin tarea'}</span>
@@ -80,10 +81,10 @@ function SessionSlot({ session: s, typeById, tplById, onOpen, onUnassign, onEdit
   );
 }
 
-function Block({ block: b, children, onAdd, onEditBlock, onToggleBlock, selected }) {
+function Block({ block: b, kind, children, onAdd, onEditBlock, onToggleBlock, selected }) {
   const { setNodeRef, isOver } = useDroppable({ id: `block-${b.id}`, data: { fecha: b.fecha, block_id: b.id } });
   return (
-    <div ref={setNodeRef} data-sel={`b:${b.id}`} className={`block${isOver ? ' over' : ''}${b.hecho ? ' done' : ''}${selected ? ' sel' : ''}`}>
+    <div ref={setNodeRef} data-sel={`b:${b.id}`} className={`block k-${kind}${isOver ? ' over' : ''}${b.hecho ? ' done' : ''}${selected ? ' sel' : ''}`}>
       <div className="block-head" data-sel-hit>
         {!children.length && <input type="checkbox" checked={b.hecho} onChange={() => onToggleBlock(b)} aria-label={`Marcar ${b.nombre} como hecho`} />}
         <button className="block-name" onClick={() => onEditBlock(b)} title="Editar bloque">
@@ -113,7 +114,7 @@ export function DayColumn({ day, idx, isToday, isPast, horario = {}, sel = new S
       </header>
       <div className="day-body">
         {day.blocks.map((b) => (
-          <Block key={b.id} block={b} selected={sel.has(`b:${b.id}`)} onAdd={onAdd} onEditBlock={onEditBlock} onToggleBlock={onToggleBlock}>
+          <Block key={b.id} block={b} kind={claseBloque(b, day.sessions, handlers.typeById)} selected={sel.has(`b:${b.id}`)} onAdd={onAdd} onEditBlock={onEditBlock} onToggleBlock={onToggleBlock}>
             {day.sessions.filter((s) => s.block_id === b.id).map(slot)}
           </Block>
         ))}
